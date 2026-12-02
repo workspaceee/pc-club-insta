@@ -2,8 +2,9 @@ import { ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ClerkProvider as ClerkProviderBase } from "@clerk/react";
 const ClerkProvider = ClerkProviderBase as any;
-import { ruRU } from "@clerk/localizations";
+import { enUS, ruRU } from "@clerk/localizations";
 
+import { LANG, tx } from "@/lib/i18n";
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const appearance = {
   variables: { colorPrimary: "#121212", colorForeground: "#121212", fontFamily: "Manrope, Urbanist, 'Segoe UI', sans-serif", borderRadius: "14px" },
@@ -30,14 +31,14 @@ export default function ClerkAuthProvider({ children }: { children: ReactNode })
     return () => { cancelled = true; };
   }, []);
 
-  if (unavailable) return <p style={{ padding: 24 }}>Вход временно недоступен. Обновите страницу.</p>;
+  if (unavailable) return <p style={{ padding: 24 }}>{tx("Вход временно недоступен. Обновите страницу.")}</p>;
   if (!config) return null;
   return (
     <ClerkProvider
       publishableKey={config.publishable_key}
       proxyUrl={config.proxy_url || undefined}
       appearance={appearance}
-      localization={ruRU}
+      localization={LANG === "en" ? enUS : ruRU}
       routerPush={(to: string) => navigate(to)}
       routerReplace={(to: string) => navigate(to, { replace: true })}
       signInUrl="/sign-in"

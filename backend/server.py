@@ -11,6 +11,7 @@ from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
 from core.config import CORS_ORIGINS, WORKER_CONCURRENCY, WORKER_ENABLED  # noqa: E402
 from core.db import client, ensure_indexes  # noqa: E402
+from core.i18n import EnglishMiddleware  # noqa: E402
 from clerk_auth import clerk_router  # noqa: E402
 from api import (bookings_api, catalog_api, conversations_api, cron_api, dashboard_api, integrations_api,  # noqa: E402
                  knowledge_api, settings_api, simulator_api)
@@ -48,6 +49,7 @@ for r in (settings_api, knowledge_api, catalog_api, bookings_api, conversations_
     app.include_router(r.router)
 app.include_router(clerk_router)
 
+app.add_middleware(EnglishMiddleware)  # X-Lang: en -> system texts in English
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,

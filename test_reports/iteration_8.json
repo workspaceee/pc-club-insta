@@ -1,0 +1,39 @@
+{
+  "summary": "Tested EN/RU interface toggle (Clerk ticket login, desktop 1920). Auth toggle, dock toggle (EN/RU, reload, localStorage cb-lang persistence), X-Lang backend errors, /api/audit EN summaries, English dates (Thu 3 December, 02 Dec 21:17), bookings date DD.MM.YYYY, Russian mode (no stray English panel text), no console errors/red screens all work. Found 2 backend-sourced panel texts still Russian in EN mode (brain rulebook, currency names), a 'falsefalse' string bug in the booking availability bar (minor fix applied in i18n.ts fill()), and small cosmetic leftovers. Read-only; no settings saved.",
+  "backend_issues": {
+    "critical_bugs": [
+      {"endpoint": "GET /api/settings/brain/rulebook (with X-Lang: en)", "issue": "Whole rulebook (group titles, rule titles, descriptions, example client phrases, setting labels) still returned in Russian, so /settings/brain is ~160 Russian strings in English mode. Descriptions/titles are panel chrome (backend/services/ai/brain.py); examples may stay Russian as client messages.", "impact": "/settings/brain is almost entirely Russian in English mode", "fix_priority": "HIGH"},
+      {"endpoint": "GET /api/settings/currencies (with X-Lang: en)", "issue": "Currency names ('Российский рубль', 'Евро', 'Доллар США', ... all 20) and some symbols ('сум', 'сом', 'смн') are Russian in the currency dropdown on /settings/business (backend/core/money.py)", "impact": "Russian text in English settings form", "fix_priority": "MEDIUM"}
+    ],
+    "flaky_endpoints": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Booking sheet availability bar (nb-availability)", "issue": "Text ended with 'falsefalse' e.g. 'Seats available: 20 of 20 free · 19:00–21:00falsefalse' (both languages) because tx() fill() stringified boolean false placeholders. FIXED by testing agent in /app/frontend/src/lib/i18n.ts line 20 (false -> empty); main agent should verify.", "selector": "[data-testid=nb-availability]", "fix_priority": "MEDIUM"},
+      {"component": "Overview 'Occupied right now' header", "issue": "'Club time: 2026-12-03 00:37' shows ISO date in English mode (inconsistent with '02 Dec, 21:17' format elsewhere)", "selector": "[data-testid=dashboard] ", "fix_priority": "LOW"},
+      {"component": "Bookings new-booking sheet category select", "issue": "'VIP Room · 1 seats' - no plural handling (1 seats)", "selector": "[data-testid=nb-category]", "fix_priority": "LOW"},
+      {"component": "Clerk sign-in card", "issue": "Title 'Continue to AI-администратор клуба' in English mode - application name comes from Clerk dashboard (Russian)", "selector": "Clerk form", "fix_priority": "LOW"},
+      {"component": "Conversations/Audit", "issue": "Audit summaries are English in EN mode but embed raw ISO dates (2026-12-12 15:00-17:00) and zone names - acceptable; AI-written handoff reasons stay Russian as expected", "selector": "[data-testid=audit-row]", "fix_priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "Clerk ticket login",
+    "Sign-in auth-lang-toggle switches Clerk form language and page text (English/Русский)",
+    "Dock lang-toggle: RU mode shows EN, click -> English + shows RU, persists after reload (cb-lang)",
+    "Backend X-Lang: en -> 'Category not found'; no header / ru -> 'Категория не найдена'",
+    "/api/audit summaries English with X-Lang en, Russian without",
+    "English-mode scan of all 16 pages: no Russian panel chrome apart from the items listed above (labels, buttons, empty states, table headers, sheets for booking/knowledge/tariff/category, tooltips all translated)",
+    "English dates (Thu 3 December, 02 Dec) and bookings date field 03.12.2026",
+    "Settings/business shows club's Russian content unchanged (not saved)",
+    "Russian mode after switching back: no leftover English panel text",
+    "No console errors in either language"
+  ],
+  "test_report_links": [],
+  "action_item_for_main_agent": "1) Translate /api/settings/brain/rulebook for X-Lang en (titles/does/group titles; examples may stay Russian). 2) Translate currency names (and RU-only symbols) in /api/settings/currencies for en. 3) Verify the 'falsefalse' fix in i18n.ts fill(). 4) Optional low: format club time on Overview, plural for seats, Clerk app name. Not tested: conversation detail panel interactions, confirm dialogs, toasts, mobile/tablet widths, drag-and-drop (skipped per instructions).",
+  "updated_files": ["/app/frontend/src/lib/i18n.ts"],
+  "success_percentage": "backend 100% of tested API checks (language header), frontend ~85%",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

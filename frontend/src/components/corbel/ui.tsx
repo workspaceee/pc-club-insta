@@ -2,6 +2,7 @@ import { Children, ReactNode, cloneElement, isValidElement, useEffect, useState 
 import { AnimatePresence, motion, animate, useMotionValue, useTransform } from "framer-motion";
 import { Check, Loader2, TriangleAlert, X } from "lucide-react";
 
+import { LOCALE, tx } from "@/lib/i18n";
 export const EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 export const BACK: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -115,13 +116,13 @@ export function Chip({ tone = "", children, dot = false, testId }: { tone?: "" |
 }
 
 export const CONV_STATUS: Record<string, { label: string; tone: "up" | "down" | "warn" | "sea" }> = {
-  AUTO: { label: "AI отвечает", tone: "up" },
-  WAITING_HUMAN: { label: "Ждёт менеджера", tone: "down" },
-  HUMAN_ACTIVE: { label: "У менеджера", tone: "warn" },
+  AUTO: { label: tx("AI отвечает"), tone: "up" },
+  WAITING_HUMAN: { label: tx("Ждёт менеджера"), tone: "down" },
+  HUMAN_ACTIVE: { label: tx("У менеджера"), tone: "warn" },
 };
 export const BOOKING_STATUS: Record<string, { label: string; tone: "" | "up" | "down" | "warn" | "sea" }> = {
-  pending: { label: "Ожидает", tone: "warn" }, confirmed: { label: "Подтверждена", tone: "up" },
-  cancelled: { label: "Отменена", tone: "down" }, completed: { label: "Завершена", tone: "sea" },
+  pending: { label: tx("Ожидает"), tone: "warn" }, confirmed: { label: tx("Подтверждена"), tone: "up" },
+  cancelled: { label: tx("Отменена"), tone: "down" }, completed: { label: tx("Завершена"), tone: "sea" },
 };
 
 export function PillTabs<T extends string>({ items, value, onSelect, variant = "ink", label, layoutId }: { items: { id: T; label: string; count?: number }[]; value: T | null; onSelect: (v: T) => void; variant?: "ink" | "glass"; label: string; layoutId: string }) {
@@ -163,7 +164,7 @@ export function RiseTitle({ text }: { text: string }) {
   );
 }
 
-export function Count({ value, format = (n: number) => Math.round(n).toLocaleString("ru-RU"), className = "" }: { value: number; format?: (n: number) => string; className?: string }) {
+export function Count({ value, format = (n: number) => Math.round(n).toLocaleString(LOCALE), className = "" }: { value: number; format?: (n: number) => string; className?: string }) {
   const mv = useMotionValue(0);
   const text = useTransform(mv, (v) => format(v));
   const [s, setS] = useState(format(0));
@@ -200,7 +201,7 @@ export function Sheet({ open, onClose, title, children, testId, width = 460, foo
             initial={{ x: 36, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 28, opacity: 0, transition: { duration: 0.18 } }} transition={{ duration: 0.42, ease: EXPO }}>
             <div className="flex flex-none items-center justify-between gap-3 border-b border-[var(--cb-line)] px-4 py-3">
               <div className="min-w-0"><b className="block truncate text-[15.5px] font-bold">{title}</b>{subtitle && <div className="cb-faint truncate text-[12px]">{subtitle}</div>}</div>
-              <button type="button" data-testid="sheet-close" onClick={onClose} className="cb-btn cb-btn-ghost !h-9 !w-9 flex-none !p-0" aria-label="Закрыть"><X size={17} /></button>
+              <button type="button" data-testid="sheet-close" onClick={onClose} className="cb-btn cb-btn-ghost !h-9 !w-9 flex-none !p-0" aria-label={tx("Закрыть")}><X size={17} /></button>
             </div>
             <div className="cb-scroll grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-4">{children}</div>
             {footer && <div className="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-[var(--cb-line)] px-4 py-3">{footer}</div>}
@@ -248,8 +249,8 @@ export function ConfirmHost() {
               <div className="min-w-0"><b className="block text-[15.5px]">{cur.title}</b>{cur.text && <p className="cb-muted mt-1 text-[13px] leading-snug">{cur.text}</p>}</div>
             </div>
             <div className="flex justify-end gap-2">
-              <Btn size="sm" variant="ghost" onClick={() => done(false)} testId="confirm-cancel">{cur.cancel || "Отмена"}</Btn>
-              <Btn size="sm" variant={cur.danger ? "danger" : "ink"} onClick={() => done(true)} testId="confirm-ok">{cur.ok || "Подтвердить"}</Btn>
+              <Btn size="sm" variant="ghost" onClick={() => done(false)} testId="confirm-cancel">{cur.cancel || tx("Отмена")}</Btn>
+              <Btn size="sm" variant={cur.danger ? "danger" : "ink"} onClick={() => done(true)} testId="confirm-ok">{cur.ok || tx("Подтвердить")}</Btn>
             </div>
           </motion.div>
         </div>
@@ -269,7 +270,7 @@ export function Empty({ icon, title, hint, action }: { icon?: ReactNode; title: 
   );
 }
 
-export function Loading({ label = "Загрузка…", rows = 0 }: { label?: string; rows?: number }) {
+export function Loading({ label = tx("Загрузка…"), rows = 0 }: { label?: string; rows?: number }) {
   if (rows) return <div className="grid gap-2 py-1" aria-label={label}>{Array.from({ length: rows }, (_, i) => <span key={i} className="cb-skel h-10" style={{ animationDelay: `${i * 0.08}s` }} />)}</div>;
   return <div className="cb-muted flex items-center gap-2 p-6 text-[13px]"><Loader2 size={16} className="animate-spin" />{label}</div>;
 }
@@ -279,10 +280,10 @@ export function SaveBar({ dirty, saving, onSave, onReset, savedAt }: { dirty: bo
     <div className="sticky bottom-[84px] z-30 mt-1 flex justify-end lg:bottom-4">
       <motion.div className={`cb-float flex items-center gap-2 rounded-full p-1.5 pl-4 transition-shadow ${dirty ? "ring-1 ring-[var(--cb-text)]/20" : ""}`} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EXPO, delay: 0.15 }}>
         <span className="cb-muted text-[12.5px] font-semibold" data-testid="save-status">
-          {saving ? "Сохраняем…" : dirty ? <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-[var(--cb-warn)]" />Есть несохранённые изменения</span> : savedAt ? <span className="inline-flex items-center gap-1 text-[var(--cb-up)]"><Check size={14} />Сохранено</span> : "Все изменения сохранены"}
+          {saving ? tx("Сохраняем…") : dirty ? <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-[var(--cb-warn)]" />{tx("Есть несохранённые изменения")}</span> : savedAt ? <span className="inline-flex items-center gap-1 text-[var(--cb-up)]"><Check size={14} />{tx("Сохранено")}</span> : tx("Все изменения сохранены")}
         </span>
-        <Btn size="sm" variant="ghost" onClick={onReset} disabled={!dirty || saving} testId="reset-btn">Отменить</Btn>
-        <Btn size="sm" variant="ink" onClick={onSave} disabled={!dirty} loading={saving} testId="save-btn">Сохранить</Btn>
+        <Btn size="sm" variant="ghost" onClick={onReset} disabled={!dirty || saving} testId="reset-btn">{tx("Отменить")}</Btn>
+        <Btn size="sm" variant="ink" onClick={onSave} disabled={!dirty} loading={saving} testId="save-btn">{tx("Сохранить")}</Btn>
       </motion.div>
     </div>
   );
@@ -290,7 +291,7 @@ export function SaveBar({ dirty, saving, onSave, onReset, savedAt }: { dirty: bo
 
 export function SecretField({ label, view, value, onChange, placeholder, testId, hint }: { label: string; view?: { set: boolean; masked: string }; value: string; onChange: (v: string) => void; placeholder?: string; testId?: string; hint?: ReactNode }) {
   return (
-    <Field label={label} hint={hint ?? (view?.set ? `Сохранён: ${view.masked}. Оставьте поле пустым, чтобы не менять.` : "Не задан. Хранится в зашифрованном виде и не показывается повторно.")}>
+    <Field label={label} hint={hint ?? (view?.set ? tx("Сохранён: {0}. Оставьте поле пустым, чтобы не менять.", [view.masked]) : tx("Не задан. Хранится в зашифрованном виде и не показывается повторно."))}>
       <input type="password" autoComplete="new-password" className="cb-input" data-testid={testId} value={value} placeholder={view?.set ? view.masked : placeholder} onChange={(e) => onChange(e.target.value)} />
     </Field>
   );

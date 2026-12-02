@@ -19,6 +19,7 @@ import { TariffsPage, BookingSettingsPage } from "@/pages/CatalogPages";
 import { InstagramPage, TelegramPage } from "@/pages/Integrations";
 import { AuditPage, UsersPage } from "@/pages/Journal";
 
+import { tx } from "@/lib/i18n";
 const Show = ClerkShow as any;
 
 function Pending() {
@@ -26,9 +27,9 @@ function Pending() {
   return (
     <AuthFrame>
       <div className="cb-pane max-w-md p-7 text-center" data-testid="pending-access">
-        <h2 className="mb-2 text-[22px] font-semibold tracking-[-0.02em]">Доступ ожидает подтверждения</h2>
-        <p className="cb-muted mb-5 text-[14px]">Аккаунт {user?.primaryEmailAddress?.emailAddress} создан. Администратор клуба должен выдать вам роль в разделе «Доступ к панели».</p>
-        <SignOutButton><button className="cb-btn cb-btn-ink" data-testid="signout-btn">Выйти</button></SignOutButton>
+        <h2 className="mb-2 text-[22px] font-semibold tracking-[-0.02em]">{tx("Доступ ожидает подтверждения")}</h2>
+        <p className="cb-muted mb-5 text-[14px]">{tx("Аккаунт {0} создан. Администратор клуба должен выдать вам роль в разделе «Доступ к панели».", [user?.primaryEmailAddress?.emailAddress])}</p>
+        <SignOutButton><button className="cb-btn cb-btn-ink" data-testid="signout-btn">{tx("Выйти")}</button></SignOutButton>
       </div>
     </AuthFrame>
   );
@@ -37,7 +38,7 @@ function Pending() {
 function Panel() {
   const me = useGet<any>(["me"], "/me");
   if (me.isLoading) return <Loading />;
-  if (me.error) return <div className="p-6">Не удалось загрузить профиль. Обновите страницу.</div>;
+  if (me.error) return <div className="p-6">{tx("Не удалось загрузить профиль. Обновите страницу.")}</div>;
   const role = me.data.role;
   if (role === "pending") return <Pending />;
   const admin = role === "admin";

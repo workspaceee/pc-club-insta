@@ -4,6 +4,7 @@ import { Btn, Chip, Loading, Pane, PaneHead, SaveBar, Stagger, StaggerItem, Swit
 import { useGet } from "@/lib/api";
 import { useSettingsForm } from "@/lib/useSettingsForm";
 
+import { tx } from "@/lib/i18n";
 type Rule = { title: string; does: string; examples?: string[]; setting?: string; number?: string; number_label?: string };
 type Group = { id: string; title: string; rules: Rule[] };
 
@@ -11,12 +12,12 @@ const ICONS: Record<string, React.ReactNode> = {
   booking: <CalendarHeart />, manage: <CalendarCog />, info: <Sparkles />, people: <MessagesSquare />, handoff: <HandHelping />, guards: <ShieldCheck />,
 };
 const HINTS: Record<string, string> = {
-  booking: "Как AI собирает и оформляет новую бронь",
-  manage: "Что клиент может сделать со своей бронью прямо в чате",
-  info: "Ответы, которые считает система, а не модель",
-  people: "Тон и границы общения",
-  handoff: "Когда диалог всегда уходит живому менеджеру",
-  guards: "Последняя проверка перед отправкой ответа клиенту",
+  booking: tx("Как AI собирает и оформляет новую бронь"),
+  manage: tx("Что клиент может сделать со своей бронью прямо в чате"),
+  info: tx("Ответы, которые считает система, а не модель"),
+  people: tx("Тон и границы общения"),
+  handoff: tx("Когда диалог всегда уходит живому менеджеру"),
+  guards: tx("Последняя проверка перед отправкой ответа клиенту"),
 };
 
 export default function BrainPage() {
@@ -32,13 +33,13 @@ export default function BrainPage() {
     <div className="grid gap-3" data-testid="brain-page">
       <Pane className="flex flex-wrap items-center justify-between gap-3 !py-3.5" testId="brain-summary">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-bold tracking-[-0.015em]">Мозг администратора</h2>
-          <p className="cb-muted text-[12.5px] leading-snug">Модель только понимает сообщение. Места, суммы, отмены и переносы решают правила ниже — их нельзя «уговорить».</p>
+          <h2 className="text-[15px] font-bold tracking-[-0.015em]">{tx("Мозг администратора")}</h2>
+          <p className="cb-muted text-[12.5px] leading-snug">{tx("Модель только понимает сообщение. Места, суммы, отмены и переносы решают правила ниже — их нельзя «уговорить».")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Chip tone="sea" testId="brain-rules-count">{total} ситуаций</Chip>
-          <Chip tone="up" dot testId="brain-on-count">{onCount} из {toggles.length} включено</Chip>
-          <Btn size="sm" variant="glass" onClick={() => nav("/test-chat")} testId="brain-open-test-chat"><FlaskConical size={14} />Проверить в тестовом чате</Btn>
+          <Chip tone="sea" testId="brain-rules-count">{tx("{0} ситуаций", [total])}</Chip>
+          <Chip tone="up" dot testId="brain-on-count">{tx("{0} из {1} включено", [onCount, toggles.length])}</Chip>
+          <Btn size="sm" variant="glass" onClick={() => nav("/test-chat")} testId="brain-open-test-chat"><FlaskConical size={14} />{tx("Проверить в тестовом чате")}</Btn>
         </div>
       </Pane>
       {book.data.map((g, gi) => (
@@ -56,7 +57,7 @@ export default function BrainPage() {
                       <p className="cb-muted mt-0.5 text-[12.5px] leading-snug">{r.does}</p>
                     </div>
                     {r.setting ? <Switch on={on} onChange={(v) => f.set({ [r.setting!]: v })} label={r.title} testId={`brain-toggle-${r.setting}`} />
-                      : <Chip tone="ink" testId={`brain-always-${id}`}>всегда</Chip>}
+                      : <Chip tone="ink" testId={`brain-always-${id}`}>{tx("всегда")}</Chip>}
                   </div>
                   {(r.examples?.length || r.number) && (
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -76,7 +77,7 @@ export default function BrainPage() {
           </Stagger>
         </Pane>
       ))}
-      <p className="cb-faint px-1 text-[12px]">0 в числовом поле — без ограничения. Тексты ответов меняются в «Ответах и сценариях», темы обязательной передачи — в «Рисках и передаче».</p>
+      <p className="cb-faint px-1 text-[12px]">{tx("0 в числовом поле — без ограничения. Тексты ответов меняются в «Ответах и сценариях», темы обязательной передачи — в «Рисках и передаче».")}</p>
       <SaveBar dirty={f.dirty} saving={f.saving} onSave={() => f.save()} onReset={f.reset} savedAt={f.savedAt} />
     </div>
   );

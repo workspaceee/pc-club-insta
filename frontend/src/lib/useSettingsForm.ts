@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { errText, useApi, useGet } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { tx } from "@/lib/i18n";
 /** Load a settings document, edit it locally, save with PUT and a clear status. */
 export function useSettingsForm<T extends Record<string, any>>(url: string, key: string) {
   const q = useGet<T>([key], url);
@@ -22,7 +23,7 @@ export function useSettingsForm<T extends Record<string, any>>(url: string, key:
       qc.setQueryData([key], res);
       setForm(structuredClone(res));
       setSavedAt(Date.now());
-      toast.success("Настройки сохранены — AI использует их со следующего сообщения");
+      toast.success(tx("Настройки сохранены — AI использует их со следующего сообщения"));
     } catch (e) {
       toast.error(errText(e));
     } finally {

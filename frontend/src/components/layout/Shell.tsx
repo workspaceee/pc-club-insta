@@ -9,33 +9,34 @@ import { ConfirmHost, EXPO, PillTabs, RiseTitle } from "@/components/corbel/ui";
 import { AIHealthBanner } from "@/components/layout/AIHealthBanner";
 import { useGet } from "@/lib/api";
 
+import { LANG, setLang, tx } from "@/lib/i18n";
 export type Palette = "mono" | "pastel" | "ocean" | "sage";
 const ThemeCtx = createContext<{ theme: string; palette: Palette }>({ theme: "light", palette: "mono" });
 export const useTheme = () => useContext(ThemeCtx);
 
 type Tab = { id: string; label: string; path: string; icon: any; admin?: boolean; subs?: { id: string; label: string; path: string }[] };
 export const TABS: Tab[] = [
-  { id: "dashboard", label: "Обзор", path: "/", icon: LayoutGrid },
-  { id: "conversations", label: "Диалоги", path: "/conversations", icon: MessageSquare },
-  { id: "test-chat", label: "Тестовый чат", path: "/test-chat", icon: FlaskConical },
-  { id: "bookings", label: "Брони", path: "/bookings", icon: CalendarClock },
-  { id: "settings", label: "Настройки", path: "/settings/business", icon: Settings, admin: true, subs: [
-    { id: "business", label: "Бизнес", path: "/settings/business" },
-    { id: "ai", label: "AI-администратор", path: "/settings/ai" },
-    { id: "brain", label: "Мозг", path: "/settings/brain" },
-    { id: "knowledge", label: "База знаний", path: "/settings/knowledge" },
-    { id: "templates", label: "Ответы и сценарии", path: "/settings/templates" },
-    { id: "tariffs", label: "Тарифы и услуги", path: "/settings/tariffs" },
-    { id: "booking", label: "Бронирование", path: "/settings/booking" },
-    { id: "risk", label: "Риски и передача", path: "/settings/risk" },
+  { id: "dashboard", label: tx("Обзор"), path: "/", icon: LayoutGrid },
+  { id: "conversations", label: tx("Диалоги"), path: "/conversations", icon: MessageSquare },
+  { id: "test-chat", label: tx("Тестовый чат"), path: "/test-chat", icon: FlaskConical },
+  { id: "bookings", label: tx("Брони"), path: "/bookings", icon: CalendarClock },
+  { id: "settings", label: tx("Настройки"), path: "/settings/business", icon: Settings, admin: true, subs: [
+    { id: "business", label: tx("Бизнес"), path: "/settings/business" },
+    { id: "ai", label: tx("AI-администратор"), path: "/settings/ai" },
+    { id: "brain", label: tx("Мозг"), path: "/settings/brain" },
+    { id: "knowledge", label: tx("База знаний"), path: "/settings/knowledge" },
+    { id: "templates", label: tx("Ответы и сценарии"), path: "/settings/templates" },
+    { id: "tariffs", label: tx("Тарифы и услуги"), path: "/settings/tariffs" },
+    { id: "booking", label: tx("Бронирование"), path: "/settings/booking" },
+    { id: "risk", label: tx("Риски и передача"), path: "/settings/risk" },
   ] },
-  { id: "integrations", label: "Интеграции", path: "/settings/instagram", icon: Plug, admin: true, subs: [
+  { id: "integrations", label: tx("Интеграции"), path: "/settings/instagram", icon: Plug, admin: true, subs: [
     { id: "instagram", label: "Instagram", path: "/settings/instagram" },
     { id: "telegram", label: "Telegram", path: "/settings/telegram" },
   ] },
-  { id: "journal", label: "Журнал", path: "/audit", icon: ScrollText, admin: true, subs: [
-    { id: "audit", label: "События", path: "/audit" },
-    { id: "users", label: "Доступ к панели", path: "/users" },
+  { id: "journal", label: tx("Журнал"), path: "/audit", icon: ScrollText, admin: true, subs: [
+    { id: "audit", label: tx("События"), path: "/audit" },
+    { id: "users", label: tx("Доступ к панели"), path: "/users" },
   ] },
 ];
 
@@ -93,7 +94,7 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
         <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true"><i /><i /><i /></div>
         <div className="relative mx-auto flex w-full max-w-[100rem] flex-col">
           <div className="fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 flex justify-center lg:inset-x-auto lg:bottom-0 lg:left-5 lg:top-0 lg:items-center">
-            <motion.nav aria-label="Навигация" className="relative flex gap-1 rounded-full bg-[var(--cb-dock)] p-1.5 text-[var(--cb-on-dock)] shadow-[0_20px_40px_-18px_rgba(10,20,30,.5)] lg:flex-col lg:p-2"
+            <motion.nav aria-label={tx("Навигация")} className="relative flex gap-1 rounded-full bg-[var(--cb-dock)] p-1.5 text-[var(--cb-on-dock)] shadow-[0_20px_40px_-18px_rgba(10,20,30,.5)] lg:flex-col lg:p-2"
               initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.7, ease: EXPO, delay: 0.1 }}>
               {tabs.map((t) => (
                 <button key={t.id} type="button" data-testid={`dock-${t.id}`} onClick={() => nav(t.path)} aria-current={tab.id === t.id ? "page" : undefined} aria-label={t.label} className={`cb-dock-btn ${t.id === "integrations" || t.id === "journal" ? "max-sm:!hidden" : ""}`}>
@@ -103,12 +104,16 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
                 </button>
               ))}
               {extra.length > 0 && (
-                <button type="button" data-testid="dock-more" className="cb-dock-btn sm:!hidden" aria-label="Ещё" aria-expanded={more}
+                <button type="button" data-testid="dock-more" className="cb-dock-btn sm:!hidden" aria-label={tx("Ещё")} aria-expanded={more}
                   data-on={extra.some((t) => t.id === tab.id) ? "true" : undefined} onClick={() => setMore(!more)}><MoreHorizontal size={18} /></button>
               )}
               <span className="mx-1 my-2.5 w-px bg-white/15 lg:mx-2.5 lg:my-1 lg:h-px lg:w-auto" aria-hidden="true" />
-              <button type="button" data-testid="theme-toggle" className="cb-dock-btn" aria-label="Тема" onClick={(e) => switchTheme(e.currentTarget)}>
-                {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}<span className="cb-tipr">{theme === "dark" ? "Светлая тема" : "Тёмная тема"}</span>
+              <button type="button" data-testid="lang-toggle" className="cb-dock-btn text-[12px] font-bold tracking-[.04em]" aria-label={tx("Язык панели")}
+                onClick={() => setLang(LANG === "en" ? "ru" : "en")}>
+                {LANG === "en" ? "RU" : "EN"}<span className="cb-tipr">{LANG === "en" ? "Русский интерфейс" : "English interface"}</span>
+              </button>
+              <button type="button" data-testid="theme-toggle" className="cb-dock-btn" aria-label={tx("Тема")} onClick={(e) => switchTheme(e.currentTarget)}>
+                {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}<span className="cb-tipr">{theme === "dark" ? tx("Светлая тема") : tx("Тёмная тема")}</span>
               </button>
             </motion.nav>
             <AnimatePresence>
@@ -135,10 +140,10 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
             initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EXPO }}>
             <button type="button" onClick={() => nav("/")} data-testid="brand" className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left">
               <span className="grid h-9 w-9 flex-none place-items-center rounded-[12px] bg-[var(--cb-pill)] text-[var(--cb-on-pill)]"><Logo className="h-5 w-5" /></span>
-              <span className="grid min-w-0 leading-[1.2]"><b className="truncate text-[17px] font-bold tracking-[-0.02em] max-md:text-[15px]">AI-администратор</b><small className="cb-muted whitespace-nowrap text-xs max-xl:hidden">Компьютерный клуб · Instagram Direct</small></span>
+              <span className="grid min-w-0 leading-[1.2]"><b className="truncate text-[17px] font-bold tracking-[-0.02em] max-md:text-[15px]">{tx("AI-администратор")}</b><small className="cb-muted whitespace-nowrap text-xs max-xl:hidden">{tx("Компьютерный клуб · Instagram Direct")}</small></span>
             </button>
             <div className="relative order-last col-span-2 min-w-0 lg:order-none lg:col-span-1 lg:justify-self-center">
-              <PillTabs layoutId="top-tabs" label="Разделы" value={tab.id} onSelect={(id) => nav(tabs.find((t) => t.id === id)!.path)}
+              <PillTabs layoutId="top-tabs" label={tx("Разделы")} value={tab.id} onSelect={(id) => nav(tabs.find((t) => t.id === id)!.path)}
                 items={tabs.map((t) => ({ id: t.id, label: t.label, count: t.id === "conversations" ? waiting : 0 }))} />
             </div>
             <div className="flex items-center gap-2.5 justify-self-end">
@@ -151,7 +156,7 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
               <RiseTitle key={heading} text={heading} />
               {tab.subs && (
                 <motion.div key={`sub-${tab.id}`} className="min-w-0 max-w-full" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.5, ease: EXPO }}>
-                  <PillTabs layoutId={`sub-${tab.id}`} variant="glass" label="Подразделы" value={sub?.id || null} onSelect={(id) => nav(tab.subs!.find((s) => s.id === id)!.path)} items={tab.subs.map((s) => ({ id: s.id, label: s.label }))} />
+                  <PillTabs layoutId={`sub-${tab.id}`} variant="glass" label={tx("Подразделы")} value={sub?.id || null} onSelect={(id) => nav(tab.subs!.find((s) => s.id === id)!.path)} items={tab.subs.map((s) => ({ id: s.id, label: s.label }))} />
                 </motion.div>
               )}
             </div>
@@ -178,15 +183,19 @@ export function AuthFrame({ children }: { children: ReactNode }) {
         <div className="cb-callout relative flex w-full flex-col justify-between overflow-hidden rounded-[28px] p-10">
           <span className="grid h-12 w-12 place-items-center rounded-[15px] bg-white/15"><Logo className="h-6 w-6" /></span>
           <div>
-            <p className="mb-3 text-[12px] font-bold uppercase tracking-[.1em] opacity-70">Компьютерный клуб · Instagram Direct</p>
-            <h1 className="max-w-[520px] text-[clamp(32px,3.4vw,52px)] font-semibold leading-[1.02] tracking-[-0.03em]">AI-администратор отвечает клиентам, бронирует места и зовёт вас, когда нужен человек.</h1>
+            <p className="mb-3 text-[12px] font-bold uppercase tracking-[.1em] opacity-70">{tx("Компьютерный клуб · Instagram Direct")}</p>
+            <h1 className="max-w-[520px] text-[clamp(32px,3.4vw,52px)] font-semibold leading-[1.02] tracking-[-0.03em]">{tx("AI-администратор отвечает клиентам, бронирует места и зовёт вас, когда нужен человек.")}</h1>
           </div>
           <div className="flex flex-wrap gap-2 text-[12.5px] font-semibold">
-            {["Только подтверждённые данные", "Защита от двойной брони", "Передача менеджеру в Telegram"].map((s) => <span key={s} className="rounded-full bg-white/12 px-3 py-1.5">{s}</span>)}
+            {[tx("Только подтверждённые данные"), tx("Защита от двойной брони"), tx("Передача менеджеру в Telegram")].map((s) => <span key={s} className="rounded-full bg-white/12 px-3 py-1.5">{s}</span>)}
           </div>
         </div>
       </div>
-      <div className="flex items-center justify-center p-4">{children}</div>
+      <div className="relative flex items-center justify-center p-4">
+        <button type="button" data-testid="auth-lang-toggle" onClick={() => setLang(LANG === "en" ? "ru" : "en")}
+          className="cb-btn cb-btn-sm absolute right-4 top-4">{LANG === "en" ? "Русский" : "English"}</button>
+        {children}
+      </div>
     </div>
   );
 }

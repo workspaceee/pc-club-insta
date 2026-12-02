@@ -3,8 +3,9 @@ import { Bell, Bot, CalendarCheck, UserRound } from "lucide-react";
 import { BOOKING_STATUS, Chip } from "@/components/corbel/ui";
 import { fmtTime, localDT } from "@/lib/api";
 
-const KIND: Record<string, string> = { reminder: "Напоминание", reply: "Ответ", clarify: "Уточнение", booking: "Бронь", unavailable: "Нет мест", handoff: "Передача", manual: "Вручную", booking_update: "Изменение брони", late_ok: "Опоздание", late_shifted: "Сдвиг брони", late_ask: "Опоздание", greeting: "Приветствие", attachment: "Вложение", invalid: "Бронь невозможна", pending: "Бронь ожидает" };
-const STATE: Record<string, string> = { queued: "в очереди", sending: "отправка…", sent: "отправлено", failed: "не отправлено", cancelled: "отменено" };
+import { tx } from "@/lib/i18n";
+const KIND: Record<string, string> = { reminder: tx("Напоминание"), reply: tx("Ответ"), clarify: tx("Уточнение"), booking: tx("Бронь"), unavailable: tx("Нет мест"), handoff: tx("Передача"), manual: tx("Вручную"), booking_update: tx("Изменение брони"), late_ok: tx("Опоздание"), late_shifted: tx("Сдвиг брони"), late_ask: tx("Опоздание"), greeting: tx("Приветствие"), attachment: tx("Вложение"), invalid: tx("Бронь невозможна"), pending: tx("Бронь ожидает") };
+const STATE: Record<string, string> = { queued: tx("в очереди"), sending: tx("отправка…"), sent: tx("отправлено"), failed: tx("не отправлено"), cancelled: tx("отменено") };
 
 export function Thread({ messages, typing }: { messages: any[]; typing?: boolean }) {
   const end = useRef<HTMLDivElement>(null);
@@ -15,14 +16,14 @@ export function Thread({ messages, typing }: { messages: any[]; typing?: boolean
         const out = m.direction === "out";
         return (
           <div key={m.id} className={`flex flex-col ${out ? "items-end" : "items-start"}`} data-testid={`msg-${m.direction}`}>
-            <div className={`cb-bubble ${out ? (m.sender === "human" ? "human" : "out") : "in"}`}>{m.text || <i className="opacity-70">[вложение]</i>}</div>
+            <div className={`cb-bubble ${out ? (m.sender === "human" ? "human" : "out") : "in"}`}>{m.text || <i className="opacity-70">{tx("[вложение]")}</i>}</div>
             <span className="cb-faint mt-1 flex items-center gap-1.5 px-1 text-[11px]">
               {out ? (m.sender === "human" ? <UserRound size={11} /> : m.sender === "system" ? <Bell size={11} /> : <Bot size={11} />) : null}
-              {out && m.sender === "human" && <span>{m.meta?.by ? m.meta.by.split("@")[0] : "Менеджер"} ·</span>}
+              {out && m.sender === "human" && <span>{m.meta?.by ? m.meta.by.split("@")[0] : tx("Менеджер")} ·</span>}
               {fmtTime(m.created_at)}
               {out && m.kind && <span>· {KIND[m.kind] || m.kind}</span>}
               {out && m.state && <span className={m.state === "failed" ? "text-[var(--cb-down)]" : ""}>· {STATE[m.state] || m.state}{m.error ? `: ${m.error}` : ""}</span>}
-              {!out && m.processing === "skipped" && <span>· AI не отвечал ({m.skip_reason === "manual_mode" ? "ручной режим" : m.skip_reason})</span>}
+              {!out && m.processing === "skipped" && <span>{tx("· AI не отвечал ({0})", [m.skip_reason === "manual_mode" ? tx("ручной режим") : m.skip_reason])}</span>}
             </span>
           </div>
         );
@@ -34,12 +35,12 @@ export function Thread({ messages, typing }: { messages: any[]; typing?: boolean
 }
 
 const OUTCOME: Record<string, { label: string; tone: any }> = {
-  reply: { label: "Ответ", tone: "up" }, clarify: { label: "Уточнение", tone: "sea" }, booking: { label: "Бронь создана", tone: "up" },
-  unavailable: { label: "Нет мест → альтернативы", tone: "warn" }, handoff: { label: "Передача менеджеру", tone: "down" }, skip: { label: "Пропущено", tone: "" },
+  reply: { label: tx("Ответ"), tone: "up" }, clarify: { label: tx("Уточнение"), tone: "sea" }, booking: { label: tx("Бронь создана"), tone: "up" },
+  unavailable: { label: tx("Нет мест → альтернативы"), tone: "warn" }, handoff: { label: tx("Передача менеджеру"), tone: "down" }, skip: { label: tx("Пропущено"), tone: "" },
 };
 
 export function AIRuns({ runs }: { runs: any[] }) {
-  if (!runs?.length) return <p className="cb-muted text-[13px]">Пока нет обработок.</p>;
+  if (!runs?.length) return <p className="cb-muted text-[13px]">{tx("Пока нет обработок.")}</p>;
   return (
     <ul className="grid gap-2" data-testid="ai-runs">
       {runs.map((r) => {
@@ -47,13 +48,13 @@ export function AIRuns({ runs }: { runs: any[] }) {
         const o = OUTCOME[r.outcome.kind] || { label: r.outcome.kind, tone: "" };
         return (
           <li key={r.id} className="rounded-[16px] bg-[var(--cb-surface-2)] p-3 text-[12.5px] shadow-[inset_0_0_0_1px_var(--cb-line)]">
-            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2"><Chip tone={o.tone} dot>{o.label}</Chip><span className="cb-faint">{fmtTime(r.created_at)} · {r.trace?.latency_ms ? `${(r.trace.latency_ms / 1000).toFixed(1)} с` : ""}</span></div>
-            {r.outcome.reason && <p className="mb-1"><b>Причина:</b> {r.outcome.reason}</p>}
-            {res && <p className="cb-muted">намерение <b>{res.intent}</b> · действие <b>{res.action}</b> · уверенность <b>{Math.round(res.confidence * 100)}%</b>{res.sources?.length ? ` · источники: ${res.sources.join(", ")}` : ""}</p>}
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2"><Chip tone={o.tone} dot>{o.label}</Chip><span className="cb-faint">{fmtTime(r.created_at)} · {r.trace?.latency_ms ? tx("{0} с", [(r.trace.latency_ms / 1000).toFixed(1)]) : ""}</span></div>
+            {r.outcome.reason && <p className="mb-1"><b>{tx("Причина:")}</b> {r.outcome.reason}</p>}
+            {res && <p className="cb-muted">{tx("намерение")} <b>{res.intent}</b> {tx("· действие")} <b>{res.action}</b> {tx("· уверенность")} <b>{Math.round(res.confidence * 100)}%</b>{res.sources?.length ? tx(" · источники: {0}", [res.sources.join(", ")]) : ""}</p>}
             {res?.extracted && Object.values(res.extracted).some((v) => v != null) && (
-              <p className="cb-muted mt-1">извлечено: {Object.entries(res.extracted).filter(([, v]) => v != null).map(([k, v]) => `${k}=${v}`).join(", ")}</p>
+              <p className="cb-muted mt-1">{tx("извлечено: {0}", [Object.entries(res.extracted).filter(([, v]) => v != null).map(([k, v]) => `${k}=${v}`).join(", ")])}</p>
             )}
-            {r.trace?.knowledge?.length > 0 && <p className="cb-faint mt-1">база знаний: {r.trace.knowledge.map((k: any) => k.title).join(" · ")}</p>}
+            {r.trace?.knowledge?.length > 0 && <p className="cb-faint mt-1">{tx("база знаний: {0}", [r.trace.knowledge.map((k: any) => k.title).join(" · ")])}</p>}
             {r.trace?.error && <p className="mt-1 text-[var(--cb-down)]">{r.trace.error}</p>}
           </li>
         );
