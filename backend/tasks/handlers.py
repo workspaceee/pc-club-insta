@@ -114,3 +114,9 @@ async def refresh_instagram_token():
     except Exception as exc:
         await settings_store.set_fields("instagram", {"last_error": f"Обновление токена: {str(exc)[:200]}"})
         await audit("instagram.token_refresh_failed", "Не удалось обновить токен Instagram", level="error")
+
+
+@task("send_reminders")
+async def send_reminders(payload: dict):
+    from services.bookings.reminders import send_due
+    await send_due()

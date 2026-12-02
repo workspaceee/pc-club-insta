@@ -1,9 +1,12 @@
 """Диалоги: просмотр, причины передачи, ручной режим и возобновление AI."""
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
+from pydantic import BaseModel, Field
 
 from api.deps import actor_of, staff
 from core.db import db
-from core.utils import clean
+from core.audit import audit
+from core.utils import clean, now_utc
+from tasks.queue import enqueue
 from services.conversations import service as cs
 
 router = APIRouter(prefix="/api/conversations")
@@ -55,10 +58,47 @@ async def pause(cid: str, member=Depends(staff)):
     return clean(conv)
 
 
-@router.post("/{cid}/resume")
-async def resume(cid: str, member=Depends(staff)):
-    conv = await cs.set_status(cid, cs.AUTO, actor=actor_of(member), reason="менеджер вернул диалог AI")
+class ReplyIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/{cid}/reply")
+async def manual_reply(cid: str, body: ReplyIn, member=Depends(staff)):
+    """Staff answer the client from the panel. AI is paused for the dialog until someone returns it."""
+    conv = await db.conversations.find_one({"id": cid}, {"_id": 0})
     if not conv:
         raise HTTPException(404, "Не найдено")
-    await db.conversations.update_one({"id": cid}, {"$set": {"assignee": None, "booking_draft": {}, "offered": None}})
-    return clean(conv)
+    if conv["channel"] == "instagram" and not cs.in_window(conv):
+        raise HTTPException(409, "Прошло больше 24 часов с последнего сообщения клиента — Instagram не даёт ответить. Дождитесь, пока клиент напишет.")
+    who = actor_of(member)
+    if conv["status"] != cs.HUMAN_ACTIVE:
+        conv = await cs.set_status(cid, cs.HUMAN_ACTIVE, actor=who, reason="менеджер ответил из панели")
+    await db.conversations.update_one({"id": cid}, {"$set": {"assignee": who, "unread": 0}})
+    msg = await cs.queue_outbound(conv, body.text.strip(), sender="human", kind="manual", meta={"by": who})
+    await audit("conversation.reply", "Менеджер ответил клиенту из панели", actor=who, details={"conversation_id": cid})
+    return clean(msg)
+
+
+class ResumeIn(BaseModel):
+    answer_pending: bool = False
+
+
+@router.post("/{cid}/resume")
+async def resume(cid: str, body: ResumeIn | None = Body(default=None), member=Depends(staff)):
+    """Return the dialog to AI. With answer_pending=true AI also answers client messages that came in after the last reply."""
+    conv = await db.conversations.find_one({"id": cid}, {"_id": 0})
+    if not conv:
+        raise HTTPException(404, "Не найдено")
+    pending_ids: list[str] = []
+    if body and body.answer_pending:
+        last_out = await db.messages.find_one({"conversation_id": cid, "direction": "out"}, {"_id": 0, "created_at": 1}, sort=[("created_at", -1)])
+        q = {"conversation_id": cid, "direction": "in", "processing": {"$in": ["skipped", "pending"]}}
+        if last_out:
+            q["created_at"] = {"$gt": last_out["created_at"]}
+        pending_ids = [m["id"] for m in await db.messages.find(q, {"_id": 0, "id": 1}).to_list(50)]
+    conv = await cs.set_status(cid, cs.AUTO, actor=actor_of(member), reason="менеджер вернул диалог AI")
+    await db.conversations.update_one({"id": cid}, {"$set": {"assignee": None, "offered": None}})
+    if pending_ids:
+        await db.messages.update_many({"id": {"$in": pending_ids}}, {"$set": {"processing": "pending"}, "$unset": {"skip_reason": ""}})
+        await enqueue("process_conversation", {"conversation_id": cid}, dedupe_key=f"resume:{cid}:{now_utc().isoformat()}")
+    return {**clean(conv), "answering": len(pending_ids)}

@@ -83,3 +83,17 @@ android-sdk/
 
 # overlay black-box crash/user-report dumps — session data, never history
 **/.emergent/recordings/
+
+# Secrets — never commit (keys come from the platform secrets / server env)
+.env
+*.env
+.env.*
+!.env.example
+**/.env
+
+# Platform runtime (cron watcher state)
+.emergent/cron/
+
+# Test screenshots
+/shot_*.jpeg
+/*.png

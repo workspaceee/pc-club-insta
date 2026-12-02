@@ -38,6 +38,10 @@ DEFAULTS: dict[str, dict] = {
     "templates": {
         "greeting": "Здравствуйте! Меня зовут {manager_name}, я администратор {club_name}.",
         "handoff": "По этому вопросу мне нужно уточнить информацию у администратора. Я передам ему ваше сообщение, и сотрудник свяжется с вами.",
+        "reminder": "Напоминаем: {date} в {start} у вас бронь — {category} × {quantity} (до {end}). Если задерживаетесь или планы изменились — просто напишите сюда.",
+        "late_ok": "Хорошо, ждём вас к {eta}! Место ({category} × {quantity}) держим до {hold_until}.",
+        "late_shifted": "Без проблем: сдвинул начало брони на {start}, окончание прежнее — {end}. Ждём вас!",
+        "late_ask": "Поняли вас! На сколько примерно задерживаетесь? Ваша бронь: {category} × {quantity} в {start}.",
         "clarify_category": "Уточните, пожалуйста, какая категория вас интересует: {categories}?",
         "clarify_quantity": "Сколько мест нужно забронировать?",
         "clarify_date": "На какую дату оформить бронь?",
@@ -51,6 +55,7 @@ DEFAULTS: dict[str, dict] = {
     },
     "risk": {
         "confidence_threshold": 0.7,
+        "auto_resume_hours": 12,  # handed-off chat returns to AI if staff were silent this long and the client writes again
         "handoff_on": {
             "complaint": True, "human_request": True, "unknown": True,
             "ambiguous": True, "attachment": False, "api_error": True,
@@ -67,7 +72,11 @@ DEFAULTS: dict[str, dict] = {
     "booking_rules": {
         "timezone": "Europe/Moscow",
         "open_24_7": False,
-        "working_hours": {d: {"open": "10:00", "close": "06:00", "closed": False} for d in DAYS},  # demo: night package 22:00–06:00 fits
+        "working_hours": {d: {"open": "10:00", "close": "06:00", "closed": False} for d in DAYS},
+        "late_hold_minutes": 15,          # booking is held this long after its start
+        "late_policy": "shift",           # "shift" — move the start (end stays), "handoff" — manager decides
+        "reminders_enabled": True,
+        "reminder_minutes_before": 60,  # demo: night package 22:00–06:00 fits
         "slot_step_minutes": 30,
         "min_duration_minutes": 60,
         "max_duration_minutes": 720,

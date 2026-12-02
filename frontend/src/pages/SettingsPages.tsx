@@ -12,12 +12,12 @@ export function BusinessPage() {
   if (!f.form) return <Loading />;
   const b = f.form;
   const fld = (k: string, label: string, area = false, hint?: string) => (
-    <Field label={label} wide={area} hint={hint}>{area ? <T v={b[k]} on={(v) => f.set({ [k]: v })} testId={`biz-${k}`} rows={4} /> : <I v={b[k]} on={(v) => f.set({ [k]: v })} testId={`biz-${k}`} />}</Field>
+    <Field label={label} wide={area} hint={hint}>{area ? <T v={b[k]} on={(v) => f.set({ [k]: v })} testId={`biz-${k}`} rows={3} /> : <I v={b[k]} on={(v) => f.set({ [k]: v })} testId={`biz-${k}`} />}</Field>
   );
   return (
-    <div className="grid gap-4" data-testid="business-page">
+    <div className="grid gap-3" data-testid="business-page">
       <Pane><PaneHead title="Профиль клуба" hint="AI использует только эти данные — всё, чего здесь нет, он передаёт менеджеру" right={b.is_sample ? <Chip tone="warn">Демо-данные</Chip> : null} />
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           {fld("club_name", "Название клуба")}{fld("business_name", "Юридическое название")}
           {fld("description", "Описание", true)}
           {fld("address", "Адрес")}{fld("phone", "Телефон")}{fld("email", "Email")}{fld("website", "Сайт")}{fld("instagram_handle", "Instagram")}{fld("currency", "Валюта", false, "Например: ₽, ₸, $")}
@@ -45,14 +45,14 @@ export function AIPage() {
   const runTest = async () => { setTesting(true); try { setTest((await api.post("/settings/ai/test")).data); } catch (e) { toast.error(errText(e)); } finally { setTesting(false); } };
   const models = a.suggested_models?.[llm.provider] || [];
   return (
-    <div className="grid gap-4" data-testid="ai-page">
-      <div className="grid gap-4 xl:grid-cols-2">
+    <div className="grid gap-3" data-testid="ai-page">
+      <div className="grid gap-3 xl:grid-cols-2">
         <Pane><PaneHead title="Роль и манера общения" hint="Администратор, а не собеседник: вежливо, кратко, по делу" />
-          <div className="grid gap-4">
+          <div className="grid gap-3">
             <Field label="Имя AI-менеджера"><I v={a.manager_name} on={(v) => f.set({ manager_name: v })} testId="ai-manager-name" /></Field>
             <Field label="Инструкции и роль"><T v={a.role_instructions} on={(v) => f.set({ role_instructions: v })} rows={4} testId="ai-role" /></Field>
             <Field label="Стиль"><T v={a.style} on={(v) => f.set({ style: v })} testId="ai-style" /></Field>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Краткость"><select className="cb-input cb-select" value={a.brevity} onChange={(e) => f.set({ brevity: e.target.value })} data-testid="ai-brevity"><option value="short">Коротко (1–3 предложения)</option><option value="medium">Подробнее (до 5)</option></select></Field>
               <Field label="Язык ответа"><select className="cb-input cb-select" value={a.reply_language} onChange={(e) => f.set({ reply_language: e.target.value })}><option value="auto">Как у клиента</option><option value="русский">Всегда русский</option><option value="English">Always English</option></select></Field>
             </div>
@@ -63,7 +63,7 @@ export function AIPage() {
           </div>
         </Pane>
         <Pane delay={0.05}><PaneHead title="Модель и ключ" hint="Провайдер, модель и ключ меняются без правки кода" />
-          <div className="grid gap-4">
+          <div className="grid gap-3">
             <Field label="Провайдер"><select className="cb-input cb-select" value={llm.provider} data-testid="llm-provider" onChange={(e) => setL({ provider: e.target.value, model: e.target.value === "openrouter" ? "anthropic/claude-sonnet-4.5" : "claude-sonnet-5-5" })}>
               <option value="emergent">Emergent (универсальный ключ) — Claude</option><option value="openrouter">OpenRouter (ваш ключ)</option></select></Field>
             <Field label="Модель" hint="Можно выбрать из списка или вписать свой ID">
@@ -74,7 +74,7 @@ export function AIPage() {
             <SecretField label={llm.provider === "openrouter" ? "Ключ OpenRouter" : "Ключ Emergent (необязательно)"} view={llm.api_key} value={key} onChange={setKey} testId="llm-key"
               hint={llm.api_key?.set ? `Сохранён: ${llm.api_key.masked}` : llm.uses_platform_key ? "Сейчас используется ключ из окружения сервера (EMERGENT_LLM_KEY)." : "Ключ не задан — AI не сможет отвечать."} />
             {llm.api_key?.set && <Btn size="sm" variant="ghost" onClick={() => f.save((x) => ({ ...x, llm: { ...x.llm, clear_api_key: true } }))} testId="llm-clear-key">Удалить сохранённый ключ</Btn>}
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Сообщений истории в контексте"><I type="number" v={a.history_messages} on={(v) => f.set({ history_messages: Number(v) })} /></Field>
               <Field label="Фрагментов базы знаний"><I type="number" v={a.knowledge_top_k} on={(v) => f.set({ knowledge_top_k: Number(v) })} /></Field>
             </div>
@@ -97,15 +97,19 @@ const TPL: [string, string, string][] = [
   ["booking_confirmed", "Бронь подтверждена", "{category} {quantity} {date} {start} {end} {total_line}"], ["booking_pending", "Бронь ожидает подтверждения", "{category} {quantity} {date} {start} {end}"],
   ["booking_unavailable", "Недостаточно мест", "{free} {alternatives} {category} {date} {start} {end}"], ["booking_invalid", "Бронь невозможна", "{reason}"],
   ["attachment", "Вложение без текста", ""],
+  ["reminder", "Напоминание о брони", "{date} {start} {end} {category} {quantity}"],
+  ["late_ask", "Опоздание: уточнить на сколько", "{category} {quantity} {start}"],
+  ["late_ok", "Опоздание в пределах ожидания", "{eta} {hold_until} {category} {quantity}"],
+  ["late_shifted", "Опоздание: начало сдвинуто", "{start} {end} {category} {quantity}"],
 ];
 
 export function TemplatesPage() {
   const f = useSettingsForm<any>("/settings/templates", "s-templates");
   if (!f.form) return <Loading />;
   return (
-    <div className="grid gap-4" data-testid="templates-page">
+    <div className="grid gap-3" data-testid="templates-page">
       <Pane><PaneHead title="Ответы и сценарии" hint="Фиксированные формулировки, которые отправляет система. В фигурных скобках — подстановки. Ответы на типовые вопросы — в «Базе знаний» (FAQ)." />
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-3 lg:grid-cols-2">
           {TPL.map(([k, label, hint]) => <Field key={k} label={label} hint={hint}><T v={f.form[k]} on={(v) => f.set({ [k]: v })} testId={`tpl-${k}`} /></Field>)}
         </div>
       </Pane>
@@ -127,26 +131,27 @@ export function RiskPage() {
   const list = (k: string) => (r[k] || []).join("\n");
   const setList = (k: string, v: string) => f.set({ [k]: v.split("\n").map((s) => s.trim()).filter(Boolean) });
   return (
-    <div className="grid gap-4" data-testid="risk-page">
-      <div className="grid gap-4 xl:grid-cols-2">
+    <div className="grid gap-3" data-testid="risk-page">
+      <div className="grid gap-3 xl:grid-cols-2">
         <Pane><PaneHead title="Уверенность и обязательная передача" hint="Оценка модели учитывается вместе с источниками и жёсткими правилами — правила важнее" />
-          <div className="grid gap-4">
+          <div className="grid gap-3">
             <Field label={`Порог уверенности: ${Math.round(r.confidence_threshold * 100)}%`} hint="Ниже порога AI уточняет или передаёт диалог менеджеру">
               <input type="range" min={0.3} max={0.95} step={0.05} value={r.confidence_threshold} onChange={(e) => f.set({ confidence_threshold: Number(e.target.value) })} data-testid="risk-threshold" className="accent-[var(--cb-text)]" />
             </Field>
             {HANDOFF.map(([k, t, h]) => <SwitchRow key={k} title={t} hint={h} on={!!r.handoff_on?.[k]} onChange={(v) => f.set({ handoff_on: { ...r.handoff_on, [k]: v } })} testId={`risk-${k}`} />)}
-            <Field label="Максимум уточнений подряд"><I type="number" v={r.max_clarifications} on={(v) => f.set({ max_clarifications: Number(v) })} /></Field>
+            <Field label="Максимум уточнений подряд" hint="Считаются только вопросы без продвижения: если клиент отвечает по делу, счётчик сбрасывается"><I type="number" v={r.max_clarifications} on={(v) => f.set({ max_clarifications: Number(v) })} /></Field>
+            <Field label="Вернуть диалог AI, если менеджер молчит, ч" hint="Клиент написал снова, а сотрудники не отвечали столько часов — AI продолжит сам. 0 — никогда"><I type="number" v={r.auto_resume_hours} on={(v) => f.set({ auto_resume_hours: Number(v) })} testId="risk-auto-resume" /></Field>
           </div>
         </Pane>
-        <div className="grid content-start gap-4">
+        <div className="grid content-start gap-3">
           <Pane delay={0.05}><PaneHead title="Темы и слова обязательной передачи" hint="По одной на строку. Совпадение в сообщении → сразу менеджеру, без вызова AI" />
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Темы"><T v={list("forced_topics")} on={(v) => setList("forced_topics", v)} rows={6} testId="risk-topics" /></Field>
               <Field label="Ключевые фразы"><T v={list("forced_keywords")} on={(v) => setList("forced_keywords", v)} rows={6} testId="risk-keywords" /></Field>
             </div>
           </Pane>
           <Pane delay={0.1}><PaneHead title="Лимиты бронирования" hint="Крупная бронь сверх лимита уходит менеджеру" />
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Мест, макс."><I type="number" v={r.max_quantity} on={(v) => f.set({ max_quantity: Number(v) })} testId="risk-max-qty" /></Field>
               <Field label="Длительность, мин"><I type="number" v={r.max_duration_minutes} on={(v) => f.set({ max_duration_minutes: Number(v) })} /></Field>
               <Field label="Сумма, макс."><I type="number" v={r.max_total} on={(v) => f.set({ max_total: Number(v) })} /></Field>

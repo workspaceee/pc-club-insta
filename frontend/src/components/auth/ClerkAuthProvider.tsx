@@ -6,7 +6,7 @@ import { ruRU } from "@clerk/localizations";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const appearance = {
-  variables: { colorPrimary: "#121212", colorForeground: "#121212", fontFamily: "Urbanist, 'Segoe UI', sans-serif", borderRadius: "14px" },
+  variables: { colorPrimary: "#121212", colorForeground: "#121212", fontFamily: "Manrope, Urbanist, 'Segoe UI', sans-serif", borderRadius: "14px" },
 };
 
 // Starts Clerk from the backend's runtime config, so deploy's live keys need no rebuild.

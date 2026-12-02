@@ -1,58 +1,92 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Bot, Hand, Instagram, MessageSquare, Pause, Play, Search, Send } from "lucide-react";
-import { Btn, CONV_STATUS, Chip, Empty, Loading, Pane, PaneHead, PillTabs } from "@/components/corbel/ui";
+import { Bot, ChevronDown, Hand, Instagram, MessageSquare, Pause, Play, Search, SendHorizontal, Sparkles } from "lucide-react";
+import { Btn, CONV_STATUS, Chip, Empty, Loading, Pane, PillTabs } from "@/components/corbel/ui";
 import { AIRuns, LinkedBookings, Thread } from "@/components/chat/Thread";
 import { errText, fmtDateTime, useGet, useSend } from "@/lib/api";
 
-const FIELD_RU: Record<string, string> = { category: "Категория", quantity: "Количество", date: "Дата", start_time: "Время", duration_minutes: "Длительность, мин" };
+const FIELD_RU: Record<string, string> = { category: "Категория", quantity: "Количество", date: "Дата", start_time: "Время", duration_minutes: "Длительность, мин", existing_booking: "Существующая бронь" };
 const TG: Record<string, string> = { queued: "в очереди", sent: "отправлено", error: "ошибка отправки", not_configured: "Telegram не настроен", disabled: "отключено в настройках" };
+const DOT: Record<string, string> = { AUTO: "bg-[var(--cb-up)]", WAITING_HUMAN: "bg-[var(--cb-down)]", HUMAN_ACTIVE: "bg-[var(--cb-warn)]" };
 
 const who = (c: any) => (c?.customer?.username ? `@${c.customer.username}` : c?.customer?.name || "Клиент");
 
+function Section({ title, children, open: initial = false, testId }: { title: string; children: React.ReactNode; open?: boolean; testId?: string }) {
+  const [open, setOpen] = useState(initial);
+  return (
+    <div className="border-t border-[var(--cb-line)] first:border-t-0" data-testid={testId}>
+      <button type="button" className="flex w-full items-center justify-between py-2.5 text-left text-[13px] font-bold" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {title}<ChevronDown size={15} className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className="pb-3">{children}</div>}
+    </div>
+  );
+}
+
 function Detail({ id }: { id: string }) {
-  const q = useGet<any>(["conv", id], `/conversations/${id}`, { refetchInterval: 5000 });
+  const q = useGet<any>(["conv", id], `/conversations/${id}`, { refetchInterval: 4000 });
   const send = useSend([["conv", id], ["convs"], ["conv-counts"], ["dashboard"]]);
-  if (q.isLoading || !q.data) return <Loading />;
+  const [text, setText] = useState("");
+  if (q.isLoading || !q.data) return <Pane><Loading /></Pane>;
   const { conversation: c, messages, ai_runs, bookings, in_window } = q.data;
-  const act = async (a: string, msg: string) => {
-    try { await send.mutateAsync({ url: `/conversations/${id}/${a}` }); toast.success(msg); } catch (e) { toast.error(errText(e)); }
+  const act = async (a: string, msg: string, data?: any) => {
+    try { const r = await send.mutateAsync({ url: `/conversations/${id}/${a}`, data }); toast.success(r?.answering ? `${msg}. AI отвечает на ${r.answering} сообщ.` : msg); } catch (e) { toast.error(errText(e)); }
+  };
+  const reply = async () => {
+    if (!text.trim()) return;
+    try { await send.mutateAsync({ url: `/conversations/${id}/reply`, data: { text } }); setText(""); } catch (e) { toast.error(errText(e)); }
   };
   const st = CONV_STATUS[c.status];
+  const lastIn = messages.length > 0 && messages[messages.length - 1].direction === "in";
+  const blocked = c.channel === "instagram" && !in_window;
   return (
-    <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_360px]">
-      <Pane className="flex min-h-[520px] flex-col" testId="conversation-detail">
-        <PaneHead title={<span className="flex items-center gap-2">{c.channel === "instagram" ? <Instagram size={17} /> : <MessageSquare size={17} />}{who(c)}</span>}
-          hint={c.channel === "instagram" ? (in_window ? "Окно ответа Instagram открыто (24 ч)" : "24-часовое окно Instagram закрыто — автоответ невозможен") : "Тестовый чат панели"}
-          right={<>
+    <div className="grid min-w-0 items-start gap-3 2xl:grid-cols-[minmax(0,1fr)_300px]">
+      <Pane className="flex min-w-0 flex-col !p-4" testId="conversation-detail">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <b className="flex items-center gap-1.5 text-[15px]">{c.channel === "instagram" ? <Instagram size={15} /> : <Bot size={15} />}{who(c)}</b>
+            <p className="cb-faint text-[11.5px]">{c.channel === "instagram" ? (in_window ? "Окно ответа Instagram открыто (24 ч)" : "24-часовое окно Instagram закрыто") : "Тестовый чат панели"}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
             <Chip tone={st?.tone} dot testId="conv-status">{st?.label}</Chip>
-            {c.status === "AUTO" && <Btn size="sm" onClick={() => act("pause", "AI приостановлен")} testId="pause-ai-btn"><Pause size={14} />Приостановить AI</Btn>}
-            {c.status === "WAITING_HUMAN" && <Btn size="sm" onClick={() => act("take", "Диалог в вашей работе")} testId="take-btn"><Hand size={14} />Взять в работу</Btn>}
+            {c.status === "AUTO" && <Btn size="sm" variant="ghost" onClick={() => act("pause", "AI приостановлен")} testId="pause-ai-btn"><Pause size={14} />Пауза AI</Btn>}
+            {c.status === "WAITING_HUMAN" && <Btn size="sm" onClick={() => act("take", "Диалог в вашей работе")} testId="take-btn"><Hand size={14} />Взять</Btn>}
+            {c.status !== "AUTO" && lastIn && <Btn size="sm" onClick={() => act("resume", "AI снова ведёт диалог", { answer_pending: true })} testId="resume-answer-btn" title="AI ответит на последние сообщения клиента"><Sparkles size={14} />AI, ответь</Btn>}
             {c.status !== "AUTO" && <Btn size="sm" variant="ink" onClick={() => act("resume", "AI снова ведёт диалог")} testId="resume-ai-btn"><Play size={14} />Вернуть AI</Btn>}
-          </>} />
+          </div>
+        </div>
         {c.status !== "AUTO" && (
-          <div className="mb-4 rounded-[16px] bg-[var(--cb-down-soft)] p-3.5 text-[13px]" data-testid="handoff-banner">
-            <b className="text-[var(--cb-down)]">Автоответы приостановлены.</b> {c.handoff?.reason ? <>Причина: {c.handoff.reason}.</> : null} Ответьте клиенту в Instagram, затем нажмите «Вернуть AI».
-            {c.handoff?.telegram && <span className="cb-muted block pt-1">Telegram-уведомление: {TG[c.handoff.telegram] || c.handoff.telegram}</span>}
+          <div className="mb-2.5 rounded-[14px] bg-[var(--cb-down-soft)] px-3 py-2 text-[12.5px]" data-testid="handoff-banner">
+            <b className="text-[var(--cb-down)]">{c.status === "HUMAN_ACTIVE" ? `Ведёт ${c.assignee ? c.assignee.split("@")[0] : "менеджер"}` : "Ждёт менеджера"}.</b>{" "}
+            {c.handoff?.reason ? <>Причина: {c.handoff.reason}. </> : null}AI молчит, пока вы не вернёте диалог.
+            {c.handoff?.telegram && <span className="cb-muted"> · Telegram: {TG[c.handoff.telegram] || c.handoff.telegram}</span>}
           </div>
         )}
-        <div className="cb-scroll -mx-1 max-h-[62vh] flex-1 overflow-y-auto px-1"><Thread messages={messages} /></div>
+        <div className="cb-scroll -mx-1 h-[min(52vh,480px)] overflow-y-auto px-1"><Thread messages={messages} /></div>
+        <form className="mt-2.5 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); reply(); }}>
+          <textarea className="cb-textarea !min-h-[44px] !py-2.5" rows={1} value={text} disabled={blocked} data-testid="manager-reply-input"
+            placeholder={blocked ? "Instagram не даёт ответить: клиент писал больше 24 ч назад" : "Ответить клиенту от имени менеджера…"}
+            onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); reply(); } }} />
+          <Btn type="submit" variant="ink" disabled={!text.trim() || blocked} loading={send.isPending} testId="manager-reply-btn" title="Отправить"><SendHorizontal size={15} /></Btn>
+        </form>
+        <p className="cb-faint mt-1 text-[11px]">Enter — отправить, Shift+Enter — новая строка. Ответ ставит AI на паузу в этом диалоге.</p>
       </Pane>
-      <div className="grid content-start gap-4">
+      <Pane className="!p-4 !pt-1.5" testId="conversation-side">
         {c.handoff && (
-          <Pane testId="handoff-card"><PaneHead title="Передача менеджеру" hint={fmtDateTime(c.handoff.at)} />
-            <p className="mb-2 text-[13.5px]"><b>{c.handoff.reason}</b></p>
-            <p className="cb-muted mb-2 text-[13px]">«{c.handoff.last_message}»</p>
-            {Object.entries(c.handoff.collected || {}).length > 0 && <ul className="text-[13px]">{Object.entries(c.handoff.collected).map(([k, v]: any) => <li key={k}>{FIELD_RU[k] || k}: <b>{String(v)}</b></li>)}</ul>}
-          </Pane>
+          <Section title="Передача менеджеру" open testId="handoff-card">
+            <p className="cb-faint mb-1 text-[11.5px]">{fmtDateTime(c.handoff.at)}</p>
+            <p className="mb-1 text-[13px] font-semibold">{c.handoff.reason}</p>
+            <p className="cb-muted mb-1 text-[12.5px]">«{c.handoff.last_message}»</p>
+            {Object.entries(c.handoff.collected || {}).length > 0 && <ul className="text-[12.5px]">{Object.entries(c.handoff.collected).map(([k, v]: any) => <li key={k}>{FIELD_RU[k] || k}: <b>{String(v)}</b></li>)}</ul>}
+          </Section>
         )}
+        {bookings?.length > 0 && <Section title={`Брони (${bookings.length})`} open><LinkedBookings bookings={bookings} /></Section>}
         {Object.keys(c.booking_draft || {}).length > 0 && (
-          <Pane><PaneHead title="Собрано для брони" /><ul className="text-[13px]">{Object.entries(c.booking_draft).map(([k, v]: any) => <li key={k}>{FIELD_RU[k] || k}: <b>{String(v)}</b></li>)}</ul></Pane>
+          <Section title="Собрано для брони" open><ul className="text-[12.5px]">{Object.entries(c.booking_draft).map(([k, v]: any) => <li key={k}>{FIELD_RU[k] || k}: <b>{String(v)}</b></li>)}</ul></Section>
         )}
-        {bookings?.length > 0 && <Pane><PaneHead title="Брони из этого диалога" /><LinkedBookings bookings={bookings} /></Pane>}
-        <Pane><PaneHead title="Решения AI" hint="Что поняла модель и что сделал backend" /><AIRuns runs={ai_runs} /></Pane>
-      </div>
+        <Section title={`Решения AI (${ai_runs?.length || 0})`} testId="ai-runs-section"><AIRuns runs={ai_runs} /></Section>
+      </Pane>
     </div>
   );
 }
@@ -66,31 +100,44 @@ export default function Conversations() {
   const q = useGet<any>(["convs", status, qs], `/conversations?status=${status}&q=${encodeURIComponent(qs)}`, { refetchInterval: 8000 });
   const counts = q.data?.counts || {};
   return (
-    <div className="grid gap-4 xl:grid-cols-[380px_minmax(0,1fr)]">
-      <Pane className="min-w-0" testId="conversation-list">
-        <div className="mb-3 grid gap-3">
+    <div className="grid items-start gap-3 lg:grid-cols-[300px_minmax(0,1fr)]">
+      <Pane className={`min-w-0 !p-3 ${id ? "max-lg:hidden" : ""}`} testId="conversation-list">
+        <div className="mb-2 grid gap-2">
           <PillTabs layoutId="conv-filter" variant="glass" label="Фильтр" value={filter} onSelect={setFilter}
-            items={[{ id: "all", label: "Все" }, { id: "WAITING_HUMAN", label: "Ждут", count: counts.WAITING_HUMAN }, { id: "HUMAN_ACTIVE", label: "У менеджера", count: counts.HUMAN_ACTIVE }, { id: "AUTO", label: "AI" }]} />
-          <label className="relative"><Search size={15} className="cb-faint absolute left-3.5 top-1/2 -translate-y-1/2" /><input className="cb-input pl-9" placeholder="Поиск по клиенту или тексту" value={qs} onChange={(e) => setQs(e.target.value)} data-testid="conv-search" /></label>
+            items={[{ id: "all", label: "Все" }, { id: "WAITING_HUMAN", label: "Ждут", count: counts.WAITING_HUMAN }, { id: "HUMAN_ACTIVE", label: "Менеджер", count: counts.HUMAN_ACTIVE }, { id: "AUTO", label: "AI" }]} />
+          <label className="relative block">
+            <Search size={14} className="cb-faint pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+            <input className="cb-input !h-9 !pl-8 text-[13px]" placeholder="Поиск по клиенту или тексту" value={qs} onChange={(e) => setQs(e.target.value)} data-testid="conv-search" />
+          </label>
         </div>
-        {q.isLoading ? <Loading /> : !q.data?.items?.length ? <Empty icon={<Send size={20} />} title="Диалогов пока нет" hint="Напишите в тестовый чат или подключите Instagram." /> : (
-          <ul className="cb-scroll grid max-h-[70vh] gap-1 overflow-y-auto">
+        {q.isLoading ? <Loading /> : !q.data?.items?.length ? <Empty icon={<MessageSquare size={18} />} title="Диалогов нет" hint="Напишите в тестовый чат или подключите Instagram." /> : (
+          <ul className="cb-scroll grid max-h-[calc(100dvh-260px)] min-h-[200px] gap-0.5 overflow-y-auto">
             {q.data.items.map((c: any) => (
               <li key={c.id}>
-                <button data-testid={`conv-item-${c.id}`} onClick={() => nav(`/conversations/${c.id}`)} className={`cb-row grid w-full gap-1 rounded-[16px] px-3 py-2.5 text-left ${id === c.id ? "bg-[var(--cb-glass-3)] shadow-[inset_0_0_0_1px_var(--cb-line)]" : ""}`}>
+                <button data-testid={`conv-item-${c.id}`} onClick={() => nav(`/conversations/${c.id}`)} title={CONV_STATUS[c.status]?.label}
+                  className={`cb-row grid w-full gap-0.5 rounded-[12px] px-2.5 py-2 text-left ${id === c.id ? "bg-[var(--cb-glass-3)] shadow-[inset_0_0_0_1px_var(--cb-line)]" : ""}`}>
                   <span className="flex items-center justify-between gap-2">
-                    <b className="flex min-w-0 items-center gap-1.5 truncate text-[13.5px]">{c.channel === "instagram" ? <Instagram size={13} /> : <Bot size={13} />}{who(c)}</b>
-                    <span className="flex items-center gap-1.5">{c.unread > 0 && <span className="h-2 w-2 rounded-full bg-[var(--cb-down)]" />}<span className="cb-faint text-[11.5px]">{fmtDateTime(c.last_message_at)}</span></span>
+                    <b className="flex min-w-0 items-center gap-1.5 truncate text-[13px]">
+                      <span className={`h-2 w-2 flex-none rounded-full ${DOT[c.status] || ""}`} aria-hidden="true" />
+                      {c.channel === "instagram" ? <Instagram size={12} /> : <Bot size={12} />}{who(c)}
+                    </b>
+                    <span className="flex flex-none items-center gap-1.5">{c.unread > 0 && <span className="rounded-full bg-[var(--cb-pill)] px-1.5 text-[10.5px] font-bold leading-4 text-[var(--cb-on-pill)]">{c.unread}</span>}<span className="cb-faint text-[11px]">{fmtDateTime(c.last_message_at)}</span></span>
                   </span>
-                  <span className="cb-muted truncate text-[12.5px]">{c.last_direction === "out" ? "→ " : ""}{c.last_text}</span>
-                  <span><Chip tone={CONV_STATUS[c.status]?.tone}>{CONV_STATUS[c.status]?.label}</Chip></span>
+                  <span className="cb-muted truncate pl-3.5 text-[12px]">{c.last_direction === "out" ? "→ " : ""}{c.last_text}</span>
                 </button>
               </li>
             ))}
           </ul>
         )}
       </Pane>
-      {id ? <Detail id={id} /> : <Pane><Empty icon={<MessageSquare size={20} />} title="Выберите диалог" hint="Здесь будет переписка, причины передачи и решения AI." /></Pane>}
+      {id ? (
+        <div className="min-w-0">
+          <button className="cb-btn cb-btn-sm cb-btn-ghost mb-2 lg:!hidden" onClick={() => nav("/conversations")} data-testid="back-to-list">← Все диалоги</button>
+          <Detail id={id} />
+        </div>
+      ) : (
+        <Pane className="max-lg:hidden"><Empty icon={<MessageSquare size={18} />} title="Выберите диалог" hint="Переписка, ответ от имени менеджера и решения AI." /></Pane>
+      )}
     </div>
   );
 }

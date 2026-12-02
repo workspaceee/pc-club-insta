@@ -32,7 +32,7 @@ export default function TestChat() {
   const reset = () => { const s = newSession(); setSession(s); localStorage.setItem("cb-sim", s); setLastExt(null); };
   const resume = async () => { try { await api.post(`/conversations/${conv.id}/resume`); q.refetch(); toast.success("AI снова ведёт диалог"); } catch (e) { toast.error(errText(e)); } };
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
+    <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
       <Pane className="flex flex-col !p-4" testId="test-chat">
         <PaneHead title="Переписка как в Direct" hint="Тот же путь, что и из Instagram. Ответ остаётся в панели."
           right={<>{conv && <Chip tone={CONV_STATUS[conv.status]?.tone} dot testId="sim-status">{CONV_STATUS[conv.status]?.label}</Chip>}<Btn size="sm" onClick={reset} testId="sim-reset-btn"><RotateCcw size={14} />Новый клиент</Btn></>} />
@@ -52,7 +52,7 @@ export default function TestChat() {
         </form>
         {lastExt && <button className="cb-faint mt-2 inline-flex items-center gap-1.5 self-start text-[12px] hover:underline" onClick={() => submit(lastExt.text, lastExt.id)} data-testid="sim-duplicate-btn"><Copy size={12} />Повторить последнее событие с тем же ID (проверка дублей)</button>}
       </Pane>
-      <div className="grid content-start gap-4">
+      <div className="grid content-start gap-3">
         {q.data?.conversation?.booking_draft && Object.keys(q.data.conversation.booking_draft).length > 0 && (
           <Pane><PaneHead title="Собрано для брони" /><pre className="cb-code block whitespace-pre-wrap p-3">{JSON.stringify(q.data.conversation.booking_draft, null, 1)}</pre></Pane>
         )}

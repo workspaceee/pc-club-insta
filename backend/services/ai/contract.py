@@ -6,8 +6,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-Intent = Literal["booking", "business_question", "complaint", "human_request", "greeting", "other"]
-Action = Literal["reply", "ask_clarification", "check_availability", "create_booking", "handoff"]
+Intent = Literal["booking", "business_question", "complaint", "human_request", "greeting", "late", "other"]
+Action = Literal["reply", "ask_clarification", "check_availability", "create_booking", "handoff", "late_notice"]
 
 
 class Extracted(BaseModel):
@@ -55,7 +55,17 @@ class AIResult(BaseModel):
     handoff_required: bool = False
     handoff_reason: Optional[str] = None
     reply_draft: str = ""
+    late_minutes: Optional[int] = None      # client says they will be late by N minutes ("буду через 20 минут")
     existing_booking: Optional[str] = None  # "replace" | "add" — only when the dialog already has an active booking
+
+    @field_validator("late_minutes", mode="before")
+    @classmethod
+    def _late(cls, v):
+        try:
+            n = int(float(v))
+        except (TypeError, ValueError):
+            return None
+        return n if 0 < n <= 24 * 60 else None
 
     @field_validator("existing_booking", mode="before")
     @classmethod

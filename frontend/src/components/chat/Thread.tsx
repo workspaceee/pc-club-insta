@@ -1,23 +1,24 @@
 import { useEffect, useRef } from "react";
-import { Bot, CalendarCheck, UserRound } from "lucide-react";
+import { Bell, Bot, CalendarCheck, UserRound } from "lucide-react";
 import { BOOKING_STATUS, Chip } from "@/components/corbel/ui";
 import { fmtTime, localDT } from "@/lib/api";
 
-const KIND: Record<string, string> = { reply: "Ответ", clarify: "Уточнение", booking: "Бронь", unavailable: "Нет мест", handoff: "Передача", manual: "Вручную" };
+const KIND: Record<string, string> = { reminder: "Напоминание", reply: "Ответ", clarify: "Уточнение", booking: "Бронь", unavailable: "Нет мест", handoff: "Передача", manual: "Вручную" };
 const STATE: Record<string, string> = { queued: "в очереди", sending: "отправка…", sent: "отправлено", failed: "не отправлено", cancelled: "отменено" };
 
 export function Thread({ messages, typing }: { messages: any[]; typing?: boolean }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages.length, typing]);
   return (
-    <div className="grid gap-2.5" data-testid="thread">
+    <div className="grid gap-2 text-[13.5px]" data-testid="thread">
       {messages.map((m) => {
         const out = m.direction === "out";
         return (
           <div key={m.id} className={`flex flex-col ${out ? "items-end" : "items-start"}`} data-testid={`msg-${m.direction}`}>
             <div className={`cb-bubble ${out ? (m.sender === "human" ? "human" : "out") : "in"}`}>{m.text || <i className="opacity-70">[вложение]</i>}</div>
             <span className="cb-faint mt-1 flex items-center gap-1.5 px-1 text-[11px]">
-              {out ? (m.sender === "human" ? <UserRound size={11} /> : <Bot size={11} />) : null}
+              {out ? (m.sender === "human" ? <UserRound size={11} /> : m.sender === "system" ? <Bell size={11} /> : <Bot size={11} />) : null}
+              {out && m.sender === "human" && <span>{m.meta?.by ? m.meta.by.split("@")[0] : "Менеджер"} ·</span>}
               {fmtTime(m.created_at)}
               {out && m.kind && <span>· {KIND[m.kind] || m.kind}</span>}
               {out && m.state && <span className={m.state === "failed" ? "text-[var(--cb-down)]" : ""}>· {STATE[m.state] || m.state}{m.error ? `: ${m.error}` : ""}</span>}

@@ -1,0 +1,8 @@
+crons:
+  - name: booking-reminders
+    description: "Sends clients a reminder about their upcoming booking (checks every 15 minutes)"
+    cron: "*/15 * * * *"
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    endpoint: "{{BASE_URL}}/api/cron/reminders"
+    method: POST
+    enabled: true

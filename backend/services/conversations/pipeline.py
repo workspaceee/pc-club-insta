@@ -4,6 +4,7 @@ checks -> exactly one outcome: reply / clarify / backend action / handoff ->
 everything (input, model output, decision, reply) is stored in ai_runs.
 """
 import logging
+from datetime import timezone
 import time
 
 from core.db import db
@@ -80,7 +81,7 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
     categories = await db.resource_categories.find({"active": True}, {"_id": 0}).sort("sort", 1).to_list(100)
     tariffs = await db.tariffs.find({"active": True}, {"_id": 0}).sort("sort", 1).to_list(300)
     history = await db.messages.find({"conversation_id": conv["id"], "processing": {"$ne": "pending"}},
-                                     {"_id": 0, "direction": 1, "text": 1}).sort("created_at", -1).to_list(int(ai.get("history_messages", 14)))
+                                     {"_id": 0, "direction": 1, "text": 1, "sender": 1, "kind": 1}).sort("created_at", -1).to_list(int(ai.get("history_messages", 14)))
     history.reverse()
     kb = await rag.search(joined + " " + " ".join(m.get("text") or "" for m in history[-2:] if m["direction"] == "in"),
                           k=int(ai.get("knowledge_top_k", 5)))
@@ -110,6 +111,9 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
         return Outcome("handoff", reason=result.handoff_reason or "Жалоба или конфликт", code="complaint"), trace
     if result.intent == "human_request" and hand_on.get("human_request", True):
         return Outcome("handoff", reason="Клиент просит сотрудника", code="human_request"), trace
+
+    if result.intent == "late" or result.action == "late_notice":
+        return await _late(conv, result, active, rules, templates, tariffs, now_local), trace
 
     ext = result.extracted.model_dump()
     booking_mode = result.intent == "booking" or result.action in ("check_availability", "create_booking") or \
@@ -217,6 +221,51 @@ async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, t
     return await _booking_done(booking, conv, cat, qty, start, end, merged, business, templates, replaced)
 
 
+async def _late(conv, result, active, rules, templates, tariffs, now_local) -> Outcome:
+    """Client is running late: hold the seat for `late_hold_minutes`, otherwise move the start (end stays) or hand off."""
+    from datetime import datetime, timedelta
+    from core.audit import audit
+    now_s = bk.fmt(now_local)
+    soon = [b for b in (active or []) if b["end_local"] > now_s and b["start_local"] <= bk.fmt(now_local + timedelta(hours=8))]
+    if not soon:
+        return Outcome("handoff", reason="Клиент сообщает об опоздании, но активной брони в этом диалоге нет", code="late_no_booking")
+    b = min(soon, key=lambda x: x["start_local"])
+    start = datetime.strptime(b["start_local"], bk.FMT)
+    end = datetime.strptime(b["end_local"], bk.FMT)
+    fmt = {"category": b["category_name"], "quantity": b["quantity"], "start": b["start_local"][11:16], "end": b["end_local"][11:16]}
+    if not result.late_minutes:
+        return Outcome("clarify", code="late_ask", text=render(templates.get("late_ask"), **fmt))
+    now_naive = datetime.strptime(now_s, bk.FMT)
+    eta = max(start, now_naive) + timedelta(minutes=int(result.late_minutes))
+    hold = int(rules.get("late_hold_minutes", 15))
+    hold_until = start + timedelta(minutes=hold)
+    if eta <= hold_until:
+        await db.reservations.update_one({"id": b["id"]}, {"$set": {"late_eta": bk.fmt(eta), "updated_at": now_utc()}})
+        await audit("booking.late", f"Клиент опаздывает к {eta:%H:%M}, бронь {b['category_name']} {b['start_local'][11:16]} удерживается",
+                    actor="ai", details={"reservation_id": b["id"], "conversation_id": conv["id"]})
+        return Outcome("reply", code="late_ok", booking=b,
+                       text=render(templates.get("late_ok"), eta=f"{eta:%H:%M}", hold_until=f"{hold_until:%H:%M}", **fmt))
+    step = int(rules.get("slot_step_minutes", 30)) or 30
+    mins = eta.hour * 60 + eta.minute
+    new_start = eta + timedelta(minutes=(-mins) % step)  # round the new start up to the slot step
+    left = int((end - new_start).total_seconds() // 60)
+    if rules.get("late_policy", "shift") == "shift" and left >= int(rules.get("min_duration_minutes", 30)):
+        upd = {"start_local": bk.fmt(new_start), "duration_minutes": left, "original_start_local": b.get("original_start_local") or b["start_local"],
+               "late_eta": bk.fmt(eta), "updated_at": now_utc()}
+        total = bk.estimate_total(b["category_id"], b["quantity"], left, tariffs)
+        if total is not None:
+            upd["estimated_total"] = total
+        # shrinking an interval inside the old one can never exceed capacity, so no availability re-check is needed
+        await db.reservations.update_one({"id": b["id"]}, {"$set": upd})
+        await audit("booking.late", f"Начало брони {b['category_name']} сдвинуто {b['start_local'][11:16]} → {new_start:%H:%M} (опоздание)",
+                    actor="ai", details={"reservation_id": b["id"], "conversation_id": conv["id"]})
+        return Outcome("reply", code="late_shifted", booking={**b, **upd},
+                       text=render(templates.get("late_shifted"), **{**fmt, "start": f"{new_start:%H:%M}"}))
+    return Outcome("handoff", code="late_over_hold",
+                   reason=f"Клиент опаздывает на {result.late_minutes} мин (бронь {b['category_name']} × {b['quantity']} в {b['start_local'][11:16]}), "
+                          f"это больше допустимых {hold} мин")
+
+
 async def _restore(replaced: list[dict]) -> None:
     for b in replaced:
         await db.reservations.update_one({"id": b["id"]}, {"$set": {"status": b["status"], "updated_at": now_utc()}, "$unset": {"cancel_reason": ""}})
@@ -288,6 +337,32 @@ async def process_conversation(conversation_id: str) -> None:
         raise Retry(2.0)
 
 
+async def _auto_resume_if_stale(conv: dict) -> bool:
+    """A handed-off chat goes back to AI when staff have been silent for `auto_resume_hours` and the client writes again
+    (e.g. returns the next day). 0 disables it."""
+    risk = await settings_store.get("risk")
+    hours = float(risk.get("auto_resume_hours", 12) or 0)
+    if hours <= 0:
+        return False
+    last_human = await db.messages.find_one({"conversation_id": conv["id"], "direction": "out", "sender": "human"},
+                                            {"_id": 0, "created_at": 1}, sort=[("created_at", -1)])
+    marks = [t for t in (conv.get("status_changed_at"), (last_human or {}).get("created_at")) if t]
+    last = max(marks) if marks else None
+    if last is None:
+        return False
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    if (now_utc() - last).total_seconds() < hours * 3600:
+        return False
+    await db.conversations.update_one({"id": conv["id"]}, {"$set": {
+        "status": cs.AUTO, "handoff": None, "clarify_count": 0, "assignee": None,
+        "status_changed_at": now_utc(), "status_changed_by": "system"}})
+    from core.audit import audit
+    await audit("conversation.status", f"Диалог вернулся к AI: сотрудники не отвечали {hours:g} ч, клиент написал снова",
+                actor="system", details={"conversation_id": conv["id"]})
+    return True
+
+
 async def _process(conversation_id: str) -> None:
     conv = await db.conversations.find_one({"id": conversation_id}, {"_id": 0})
     if not conv:
@@ -302,8 +377,10 @@ async def _process(conversation_id: str) -> None:
         await db.messages.update_many({"id": {"$in": ids}}, {"$set": {"processing": state, "processed_at": now_utc(), **extra}})
 
     if conv["status"] != cs.AUTO:
-        await mark("skipped", skip_reason="manual_mode")
-        return
+        if not await _auto_resume_if_stale(conv):
+            await mark("skipped", skip_reason="manual_mode")
+            return
+        conv = await db.conversations.find_one({"id": conversation_id}, {"_id": 0})
     ai = await settings_store.get("ai")
     if not ai.get("auto_reply_enabled", True):
         await mark("skipped", skip_reason="auto_reply_disabled")
@@ -356,7 +433,7 @@ async def _process(conversation_id: str) -> None:
         if greet and not text.lower().startswith(("здравствуйте", "добрый", "привет")):
             text = f"{greet} {text}"
     # only count clarifications caused by misunderstanding; rule checks (hours, past, capacity) are not the client's ambiguity
-    system_check = (outcome.code or "").startswith(("booking_", "unavailable", "bad_date"))
+    system_check = (outcome.code or "").startswith(("booking_", "unavailable", "bad_date", "late_"))
     inc = {"clarify_count": 1} if outcome.kind in ("clarify", "unavailable") and not system_check else {}
     reset = {"clarify_count": 0} if outcome.kind in ("reply", "booking") else {}
     if inc:

@@ -6,11 +6,12 @@ RU_WEEKDAYS = ["понедельник", "вторник", "среда", "чет
 DAY_RU = {"mon": "Пн", "tue": "Вт", "wed": "Ср", "thu": "Чт", "fri": "Пт", "sat": "Сб", "sun": "Вс"}
 
 SCHEMA = """{
-  "intent": "booking" | "business_question" | "complaint" | "human_request" | "greeting" | "other",
+  "intent": "booking" | "business_question" | "complaint" | "human_request" | "greeting" | "late" | "other",
   "confidence": number 0..1,
   "extracted": {"category": category_id or null, "quantity": int or null, "date": "YYYY-MM-DD" or null,
                 "start_time": "HH:MM" or null, "duration_minutes": int or null},
-  "action": "reply" | "ask_clarification" | "check_availability" | "create_booking" | "handoff",
+  "action": "reply" | "ask_clarification" | "check_availability" | "create_booking" | "handoff" | "late_notice",
+  "late_minutes": int or null  (only for intent "late": how many minutes late; «через полчаса» = 30, «минут на 10-15» = 15),
   "answer_found": true if the answer is fully supported by DATA below, else false,
   "sources": [ids/labels of DATA blocks you used, e.g. "profile", "hours", "tariffs", "categories", "kb:<item_id>"],
   "customer_agrees": true if the client accepted an offered alternative,
@@ -64,6 +65,10 @@ def build_system(ai: dict, business: dict, rules: dict) -> str:
    «Хорошо», «понял», «спасибо» посреди брони — не повторяй тот же вопрос дословно: коротко подтверди и спроси недостающее другими словами.
    Если в ПРЕДЛОЖЕННЫХ РАНЕЕ АЛЬТЕРНАТИВАХ есть fit_until_close, а клиент согласился («да», «давайте», «ок») — возьми оттуда start_time и duration_minutes и action="create_booking".
    Если клиент выбирает одно из предложенных времён/категорий — подставь его и action="create_booking".
+   ОПОЗДАНИЕ: «опаздываю», «задержусь», «буду через 20 минут», «пробки, буду позже» → intent="late", action="late_notice", late_minutes (если не сказал — null).
+   Что делать с бронью, решает система по правилам клуба — сам не обещай.
+   ПРОДОЛЖЕНИЕ ДИАЛОГА: читай ИСТОРИЮ целиком. Короткие ответы («завтра», «а на 3 часа?», «давайте 2») относятся к последней теме разговора.
+   Если в истории есть ответы менеджера — продолжай с того места, где он остановился, и не противоречь его обещаниям.
    АКТИВНЫЕ БРОНИ ЭТОГО ДИАЛОГА: если клиент просит другую бронь («давайте лучше…», «перенесите», «поменяйте на VIP») — это, скорее всего, замена:
    existing_booking="replace". «Ещё одну», «дополнительно», «и ещё» → "add". Если непонятно — оставь null, система сама спросит.
    Если клиент просто подтверждает уже оформленную бронь («да», «ок», «спасибо») — не создавай её заново: action="reply".
@@ -91,7 +96,11 @@ def build_user(*, business: dict, rules: dict, categories: list[dict], tariffs: 
                     "duration_minutes": t.get("duration_minutes"), "conditions": t.get("conditions", ""), "kind": t.get("kind", "tariff")})
     kb = [{"id": f"kb:{k['item_id']}", "title": k["title"], "text": k["text"]} for k in knowledge]
     week = [f"{(now_local + timedelta(days=i)).strftime('%Y-%m-%d')} ({RU_WEEKDAYS[(now_local + timedelta(days=i)).weekday()]})" for i in range(8)]
-    hist = "\n".join(f"{'Клиент' if m['direction'] == 'in' else 'Администратор'}: {m.get('text') or '[вложение]'}" for m in history) or "(нет)"
+    def who(m):
+        if m["direction"] == "in":
+            return "Клиент"
+        return "Менеджер (сотрудник клуба)" if m.get("sender") == "human" else ("Система (напоминание)" if m.get("kind") == "reminder" else "Администратор (ты)")
+    hist = "\n".join(f"{who(m)}: {m.get('text') or '[вложение]'}" for m in history) or "(нет)"
     data = {
         "profile": profile, "hours": hours_text(rules), "categories": cats, "tariffs": trf, "knowledge": kb,
     }

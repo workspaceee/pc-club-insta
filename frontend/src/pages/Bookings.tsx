@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { CalendarPlus, ChevronLeft, ChevronRight, CalendarX2 } from "lucide-react";
+import { Bell, CalendarPlus, ChevronLeft, ChevronRight, CalendarX2 } from "lucide-react";
 import { BOOKING_STATUS, Btn, Chip, Empty, Field, Loading, Pane, PaneHead, PillTabs, Sheet } from "@/components/corbel/ui";
 import { errText, localDT, ruDate, todayISO, useApi, useGet, useSend } from "@/lib/api";
 
@@ -49,10 +49,11 @@ export default function Bookings() {
   const list = useGet<any[]>(["bookings", date, st], `/bookings?date=${date}&status=${st}`, { refetchInterval: 15000 });
   const load = useGet<any[]>(["day-load", date], `/bookings/day-load?date=${date}`, { refetchInterval: 15000 });
   const send = useSend([["bookings"], ["day-load"], ["dashboard"]]);
+  const remind = async (id: string) => { try { await send.mutateAsync({ url: `/bookings/${id}/remind` }); toast.success("Напоминание отправлено клиенту"); } catch (e) { toast.error(errText(e)); } };
   const change = async (id: string, s: string) => { try { await send.mutateAsync({ method: "patch", url: `/bookings/${id}`, data: { status: s } }); toast.success("Статус обновлён"); } catch (e) { toast.error(errText(e)); } };
   const active = (cats.data || []).filter((c) => c.active);
   return (
-    <div className="grid gap-4" data-testid="bookings-page">
+    <div className="grid gap-3" data-testid="bookings-page">
       <Pane className="flex flex-wrap items-center justify-between gap-3 !py-3.5">
         <div className="flex items-center gap-2">
           <Btn size="sm" variant="ghost" onClick={() => setDate(shift(date, -1))} testId="day-prev"><ChevronLeft size={16} /></Btn>
@@ -90,13 +91,16 @@ export default function Bookings() {
             <thead><tr><th>Время</th><th>Категория</th><th>Мест</th><th>Клиент</th><th>Источник</th><th>Сумма</th><th>Статус</th><th /></tr></thead>
             <tbody>{list.data.map((b) => (
               <tr key={b.id} data-testid={`booking-row-${b.id}`}>
-                <td className="whitespace-nowrap font-semibold">{b.start_local.slice(11)}–{b.end_local.slice(11)}{b.end_local.slice(0, 10) !== b.start_local.slice(0, 10) && <span className="cb-faint"> +1</span>}</td>
+                <td className="whitespace-nowrap font-semibold">{b.start_local.slice(11)}–{b.end_local.slice(11)}{b.end_local.slice(0, 10) !== b.start_local.slice(0, 10) && <span className="cb-faint"> +1</span>}
+                  {b.late_eta && <span className="block text-[11px] font-semibold text-[var(--cb-warn)]">опаздывает · будет {b.late_eta.slice(11)}</span>}
+                  {b.reminder_state === "sent" && <span className="cb-faint block text-[11px] font-medium">напоминание отправлено</span>}</td>
                 <td>{b.category_name}</td><td>{b.quantity}</td>
                 <td>{b.customer?.username ? `@${b.customer.username}` : b.customer?.name || "—"}</td>
                 <td><Chip>{b.source === "ai" ? "AI" : b.source === "manual" ? "Вручную" : b.source}</Chip></td>
                 <td>{b.total != null ? b.total.toLocaleString("ru-RU") : "—"}</td>
                 <td><Chip tone={BOOKING_STATUS[b.status]?.tone}>{BOOKING_STATUS[b.status]?.label}</Chip></td>
-                <td className="text-right">
+                <td className="whitespace-nowrap text-right">
+                  {b.conversation_id && ["pending", "confirmed"].includes(b.status) && <Btn size="sm" variant="ghost" onClick={() => remind(b.id)} testId={`booking-remind-${b.id}`} title="Отправить напоминание клиенту"><Bell size={14} /></Btn>}
                   <select aria-label="Изменить статус" className="cb-input cb-select !h-9 !w-[150px] text-[12.5px]" value={b.status} onChange={(e) => change(b.id, e.target.value)} data-testid={`booking-status-${b.id}`}>
                     {Object.entries(BOOKING_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                   </select>

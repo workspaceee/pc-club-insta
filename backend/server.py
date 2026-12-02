@@ -12,7 +12,7 @@ from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 from core.config import CORS_ORIGINS, WORKER_CONCURRENCY, WORKER_ENABLED  # noqa: E402
 from core.db import client, ensure_indexes  # noqa: E402
 from clerk_auth import clerk_router  # noqa: E402
-from api import (bookings_api, catalog_api, conversations_api, dashboard_api, integrations_api,  # noqa: E402
+from api import (bookings_api, catalog_api, conversations_api, cron_api, dashboard_api, integrations_api,  # noqa: E402
                  knowledge_api, settings_api, simulator_api)
 from seed import seed  # noqa: E402
 import tasks.handlers  # noqa: E402,F401  (registers job handlers)
@@ -44,7 +44,7 @@ async def health():
     return {"ok": True}
 
 
-for r in (settings_api, knowledge_api, catalog_api, bookings_api, conversations_api, integrations_api, simulator_api, dashboard_api):
+for r in (settings_api, knowledge_api, catalog_api, bookings_api, conversations_api, integrations_api, simulator_api, dashboard_api, cron_api):
     app.include_router(r.router)
 app.include_router(clerk_router)
 

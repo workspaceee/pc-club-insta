@@ -102,7 +102,7 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
             </motion.nav>
           </div>
 
-          <motion.header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 px-4 pb-3 pt-4 sm:px-6 lg:grid-cols-[auto_1fr_auto] lg:gap-5 lg:pb-5 lg:pl-[104px] lg:pr-7 lg:pt-[22px]"
+          <motion.header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 px-4 pb-3 pt-4 sm:px-6 lg:grid-cols-[auto_1fr_auto] lg:gap-5 lg:pb-3 lg:pl-[104px] lg:pr-7 lg:pt-4"
             initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EXPO }}>
             <button type="button" onClick={() => nav("/")} data-testid="brand" className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left">
               <span className="grid h-10 w-10 flex-none place-items-center rounded-[13px] bg-[var(--cb-pill)] text-[var(--cb-on-pill)]"><Logo className="h-5 w-5" /></span>
@@ -118,7 +118,7 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
           </motion.header>
 
           <main className="min-w-0 flex-1 px-4 pb-[120px] sm:px-6 lg:pb-10 lg:pl-[104px] lg:pr-7">
-            <div className="mb-5 flex min-h-12 flex-wrap items-center gap-x-[clamp(20px,2.4vw,36px)] gap-y-3 max-md:mb-4">
+            <div className="mb-4 flex min-h-10 flex-wrap items-center gap-x-[clamp(20px,2.4vw,36px)] gap-y-3 max-md:mb-4">
               <RiseTitle key={heading} text={heading} />
               {tab.subs && (
                 <motion.div key={`sub-${tab.id}`} className="min-w-0 max-w-full" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.5, ease: EXPO }}>

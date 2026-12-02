@@ -49,11 +49,11 @@ export function InstagramPage() {
   const doCheck = async () => { const r = await run("check", () => api.post("/integrations/instagram/check")); if (r) setCheck(r.data); };
   const disconnect = () => window.confirm("Отключить Instagram? AI перестанет отвечать в Direct.") && run("disc", () => api.post("/integrations/instagram/disconnect"), "Instagram отключён");
   return (
-    <div className="grid gap-4" data-testid="instagram-page">
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+    <div className="grid gap-3" data-testid="instagram-page">
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <Tile tone={s.connected ? "mint" : "coral"} testId="ig-status">
           <div className="mb-3 flex items-center gap-2"><Instagram size={20} /><b className="text-[16px]">Instagram Direct</b></div>
-          <p className="text-[26px] font-semibold tracking-[-0.02em]">{s.connected ? `@${s.username}` : "Не подключён"}</p>
+          <p className="text-[21px] font-semibold tracking-[-0.02em]">{s.connected ? `@${s.username}` : "Не подключён"}</p>
           <ul className="cb-muted mt-3 grid gap-1 text-[13px]">
             <li>Вебхук-подписка: <b>{s.subscribed ? "активна" : "нет"}</b></li>
             <li>Токен действует до: <b>{fmtDateTime(s.token_expires_at)}</b></li>
@@ -69,7 +69,7 @@ export function InstagramPage() {
         </Tile>
         <Pane>
           <PaneHead title="1. Приложение Meta" hint="developers.facebook.com → ваше приложение → Instagram → API setup with Instagram login" />
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Instagram App ID"><input className="cb-input" value={form.app_id} onChange={(e) => setForm({ ...form, app_id: e.target.value })} data-testid="ig-app-id" /></Field>
             <SecretField label="Instagram App Secret" view={s.app_secret} value={form.app_secret} onChange={(v) => setForm({ ...form, app_secret: v })} testId="ig-app-secret" />
             <SecretField label="Verify token вебхука" view={s.verify_token} value={form.verify_token} onChange={(v) => setForm({ ...form, verify_token: v })} testId="ig-verify-token" hint="Придумайте любую строку и введите её также в настройках Webhooks в Meta" />
@@ -80,7 +80,7 @@ export function InstagramPage() {
             <Btn variant="ink" onClick={save} loading={busy === "save"} testId="ig-save-btn">Сохранить</Btn></div>
         </Pane>
       </div>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-3 xl:grid-cols-2">
         <Pane>
           <PaneHead title="2. Подключить аккаунт" hint="Вход через Instagram для профессионального аккаунта клуба" />
           <Btn variant="ink" onClick={oauth} loading={busy === "oauth"} testId="ig-oauth-btn"><ExternalLink size={15} />Войти через Instagram</Btn>
@@ -124,10 +124,10 @@ export function TelegramPage() {
   const test = async () => { const r = await run("test", () => api.post("/integrations/telegram/test")); if (r) { r.data.ok ? toast.success("Тестовое уведомление отправлено") : toast.error(r.data.error); q.refetch(); } };
   const ready = s.bot_token.set && !!s.chat_id;
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]" data-testid="telegram-page">
+    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]" data-testid="telegram-page">
       <Tile tone={ready ? "mint" : "coral"} testId="tg-status">
         <div className="mb-3 flex items-center gap-2"><Send size={19} /><b className="text-[16px]">Telegram для менеджера</b></div>
-        <p className="text-[26px] font-semibold tracking-[-0.02em]">{ready ? (s.bot_username ? `@${s.bot_username}` : "Подключён") : "Не настроен"}</p>
+        <p className="text-[21px] font-semibold tracking-[-0.02em]">{ready ? (s.bot_username ? `@${s.bot_username}` : "Подключён") : "Не настроен"}</p>
         <ul className="cb-muted mt-3 grid gap-1 text-[13px]"><li>Чат получателя: <b>{s.chat_id || "—"}</b></li><li>Последний тест: <b>{fmtDateTime(s.last_test_at)}</b></li></ul>
         <p className="cb-muted mt-3 text-[12.5px]">При каждой передаче диалога бот присылает: клиента, канал, последнее сообщение, причину, собранные данные и ссылку на диалог.</p>
         {s.last_error && <p className="mt-3 rounded-[12px] bg-[var(--cb-glass-2)] p-2.5 text-[12.5px] text-[var(--cb-down)]" data-testid="tg-last-error">{s.last_error}</p>}
@@ -138,7 +138,7 @@ export function TelegramPage() {
       </Tile>
       <Pane>
         <PaneHead title="Настройка бота" hint="1) Создайте бота у @BotFather и скопируйте токен. 2) Напишите боту любое сообщение (или добавьте его в группу). 3) Найдите чат ниже." />
-        <div className="grid gap-4">
+        <div className="grid gap-3">
           <SecretField label="Токен бота" view={s.bot_token} value={token} onChange={setToken} testId="tg-token" />
           <Field label="Chat ID менеджера или группы"><div className="flex gap-2"><input className="cb-input" value={chatId} onChange={(e) => setChat(e.target.value)} data-testid="tg-chat-id" /><Btn onClick={find} disabled={!s.bot_token.set} loading={busy === "chats"} testId="tg-find-chats-btn">Найти чаты</Btn></div></Field>
           {chats && (chats.length === 0 ? <p className="cb-muted text-[13px]">Бот ещё не получал сообщений. Напишите ему и повторите.</p> : (

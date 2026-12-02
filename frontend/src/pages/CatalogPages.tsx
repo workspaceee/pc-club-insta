@@ -31,7 +31,7 @@ export function TariffsPage() {
   const [edit, setEdit] = useState<any>(null);
   const cur = biz.data?.currency || "₽";
   return (
-    <div className="grid gap-4" data-testid="tariffs-page">
+    <div className="grid gap-3" data-testid="tariffs-page">
       <Pane>
         <PaneHead title="Тарифы, пакеты и услуги" hint="AI называет цены только из этого списка; стоимость брони считается по часовому тарифу категории"
           right={<Btn size="sm" variant="ink" onClick={() => setEdit({ name: "", kind: "tariff", category_id: cats.data?.[0]?.id || null, price: 0, unit: "hour", duration_minutes: null, conditions: "", active: true, sort: 0 })} testId="tariff-add-btn"><Plus size={14} />Добавить</Btn>} />
@@ -80,7 +80,7 @@ export function BookingSettingsPage() {
   const num = (k: string, label: string, hint?: string) => <Field label={label} hint={hint}><input className="cb-input" type="number" value={r[k]} onChange={(e) => f.set({ [k]: Number(e.target.value) })} data-testid={`rule-${k}`} /></Field>;
   const day = (d: string, p: any) => f.set({ working_hours: { ...r.working_hours, [d]: { ...r.working_hours[d], ...p } } });
   return (
-    <div className="grid gap-4" data-testid="booking-settings-page">
+    <div className="grid gap-3" data-testid="booking-settings-page">
       <Pane>
         <PaneHead title="Категории мест" hint="Количество мест — основа расчёта доступности. AI никогда не создаст бронь сверх вместимости."
           right={<Btn size="sm" variant="ink" onClick={() => setEdit({ name: "", capacity: 1, description: "", kind: "pc", active: true, sort: (cats.data?.length || 0) + 1 })} testId="category-add-btn"><Plus size={14} />Добавить</Btn>} />
@@ -89,7 +89,7 @@ export function BookingSettingsPage() {
             {cats.data.map((c) => (
               <div key={c.id} className={`rounded-[20px] bg-[var(--cb-surface-2)] p-4 shadow-[inset_0_0_0_1px_var(--cb-line)] ${c.active ? "" : "opacity-55"}`} data-testid={`category-${c.id}`}>
                 <div className="mb-2 flex items-start justify-between gap-2"><div><b className="text-[14.5px]">{c.name}</b><p className="cb-faint text-[12px]">{CKIND[c.kind] || c.kind}</p></div><Switch on={c.active} onChange={(v) => crud.save({ ...c, active: v }, () => {})} label="Активна" testId={`category-active-${c.id}`} /></div>
-                <p className="text-[30px] font-semibold tracking-[-0.03em]">{c.capacity}<span className="cb-muted ml-1 text-[13px] font-semibold">мест</span></p>
+                <p className="text-[24px] font-semibold tracking-[-0.03em]">{c.capacity}<span className="cb-muted ml-1 text-[13px] font-semibold">мест</span></p>
                 <p className="cb-muted mb-2 line-clamp-2 min-h-[34px] text-[12.5px]">{c.description}</p>
                 <div className="flex gap-1"><Btn size="sm" variant="ghost" onClick={() => setEdit({ ...c })} testId={`category-edit-${c.id}`}><Pencil size={14} />Изменить</Btn><Btn size="sm" variant="ghost" onClick={() => crud.remove(c)} testId={`category-delete-${c.id}`} title="Удалить"><Trash2 size={14} /></Btn></div>
               </div>
@@ -98,7 +98,7 @@ export function BookingSettingsPage() {
         )}
       </Pane>
       {!r ? <Loading /> : (
-        <div className="grid gap-4 xl:grid-cols-2">
+        <div className="grid gap-3 xl:grid-cols-2">
           <Pane delay={0.05}>
             <PaneHead title="Часы работы" hint="Закрытие после полуночи (например 02:00) означает следующий день" />
             <div className="grid gap-3">
@@ -115,12 +115,25 @@ export function BookingSettingsPage() {
           </Pane>
           <Pane delay={0.1}>
             <PaneHead title="Правила бронирования" hint="Проверяются сервером перед созданием каждой брони" />
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Часовой пояс клуба"><select className="cb-input cb-select" value={r.timezone} onChange={(e) => f.set({ timezone: e.target.value })} data-testid="rule-timezone">{[...new Set([r.timezone, ...TZ])].map((z) => <option key={z} value={z}>{z}</option>)}</select></Field>
               <Field label="Статус брони от AI"><select className="cb-input cb-select" value={r.default_status} onChange={(e) => f.set({ default_status: e.target.value })} data-testid="rule-default-status"><option value="confirmed">Сразу подтверждена</option><option value="pending">Ожидает подтверждения</option></select></Field>
               {num("slot_step_minutes", "Шаг времени, мин")}{num("min_lead_minutes", "Минимум до начала, мин")}
               {num("min_duration_minutes", "Мин. длительность, мин")}{num("max_duration_minutes", "Макс. длительность, мин")}
               {num("max_days_ahead", "Бронь не дальше, чем на (дней)")}
+            </div>
+          </Pane>
+          <Pane delay={0.15} className="xl:col-span-2" testId="late-reminders">
+            <PaneHead title="Опоздания и напоминания" hint="Как AI реагирует на «опаздываю» и когда напоминает клиенту о брони" />
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {num("late_hold_minutes", "Держим место после начала, мин", "Опоздание в эти минуты — AI просто подтверждает, что ждём")}
+              <Field label="Если опаздывает дольше" hint="Сдвиг уменьшает время брони, конец остаётся прежним">
+                <select className="cb-input cb-select" value={r.late_policy} onChange={(e) => f.set({ late_policy: e.target.value })} data-testid="rule-late-policy">
+                  <option value="shift">Сдвинуть начало брони</option><option value="handoff">Передать менеджеру</option>
+                </select>
+              </Field>
+              {num("reminder_minutes_before", "Напоминать за, мин", "Проверка идёт каждые 15 минут")}
+              <div className="self-end"><SwitchRow title="Напоминания включены" on={r.reminders_enabled} onChange={(v) => f.set({ reminders_enabled: v })} testId="rule-reminders" /></div>
             </div>
           </Pane>
         </div>

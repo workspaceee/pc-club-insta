@@ -7,7 +7,7 @@ export const BACK: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export function Pane({ children, className = "", delay = 0, testId }: { children: ReactNode; className?: string; delay?: number; testId?: string }) {
   return (
-    <motion.section data-testid={testId} className={`cb-pane p-5 ${className}`} initial={{ opacity: 0, y: 14, scale: 0.985 }}
+    <motion.section data-testid={testId} className={`cb-pane p-4 ${className}`} initial={{ opacity: 0, y: 14, scale: 0.985 }}
       animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.7, ease: EXPO, delay }}>
       {children}
     </motion.section>
@@ -16,7 +16,7 @@ export function Pane({ children, className = "", delay = 0, testId }: { children
 
 export function Tile({ tone = "sky", children, className = "", delay = 0, testId }: { tone?: "sky" | "mint" | "lemon" | "coral" | "ocean"; children: ReactNode; className?: string; delay?: number; testId?: string }) {
   return (
-    <motion.div data-testid={testId} className={`${tone === "ocean" ? "cb-ocean" : `cb-tile cb-${tone}`} relative overflow-hidden p-5 ${className}`}
+    <motion.div data-testid={testId} className={`${tone === "ocean" ? "cb-ocean" : `cb-tile cb-${tone}`} relative overflow-hidden p-4 ${className}`}
       initial={{ opacity: 0, y: 14, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.7, ease: EXPO, delay }}>
       {children}
     </motion.div>
@@ -25,10 +25,10 @@ export function Tile({ tone = "sky", children, className = "", delay = 0, testId
 
 export function PaneHead({ title, hint, right }: { title: ReactNode; hint?: ReactNode; right?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-3 flex flex-wrap items-start justify-between gap-2.5">
       <div className="min-w-0">
-        <h2 className="text-[17px] font-bold tracking-[-0.015em]">{title}</h2>
-        {hint && <p className="cb-muted mt-0.5 text-[13px]">{hint}</p>}
+        <h2 className="text-[15.5px] font-bold tracking-[-0.015em]">{title}</h2>
+        {hint && <p className="cb-muted mt-0.5 text-[12.5px] leading-snug">{hint}</p>}
       </div>
       {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
     </div>
@@ -68,8 +68,8 @@ export function Field({ label, children, hint, wide = false }: { label: string; 
 
 export function SwitchRow({ title, hint, on, onChange, testId }: { title: string; hint?: string; on: boolean; onChange: (v: boolean) => void; testId?: string }) {
   return (
-    <div className="flex items-center justify-between gap-4 rounded-[16px] bg-[var(--cb-surface-2)] px-4 py-3 shadow-[inset_0_0_0_1px_var(--cb-line)]">
-      <div className="min-w-0"><b className="text-[13.5px] font-semibold">{title}</b>{hint && <p className="cb-faint text-[12px]">{hint}</p>}</div>
+    <div className="flex items-center justify-between gap-4 rounded-[16px] bg-[var(--cb-surface-2)] px-3.5 py-2.5 shadow-[inset_0_0_0_1px_var(--cb-line)]">
+      <div className="min-w-0"><b className="text-[13px] font-semibold">{title}</b>{hint && <p className="cb-faint text-[12px]">{hint}</p>}</div>
       <Switch on={on} onChange={onChange} label={title} testId={testId} />
     </div>
   );
@@ -113,7 +113,7 @@ export function PillTabs<T extends string>({ items, value, onSelect, variant = "
 export function RiseTitle({ text }: { text: string }) {
   let n = 0;
   return (
-    <h1 aria-label={text} className="text-[28px] font-semibold leading-[1.04] tracking-[-0.025em] lg:text-[clamp(28px,2.4vw,38px)]">
+    <h1 aria-label={text} className="text-[24px] font-semibold leading-[1.04] tracking-[-0.025em] lg:text-[clamp(24px,1.9vw,30px)]">
       {text.split(" ").map((w, wi) => (
         <span key={`${text}-${wi}`} aria-hidden="true">
           <span className="inline-block overflow-hidden pb-[.08em] -mb-[.08em] align-top">
@@ -152,11 +152,11 @@ export function Sheet({ open, onClose, title, children, testId, width = 460 }: {
             className="cb-float cb-scroll absolute bottom-3 right-3 top-3 flex flex-col overflow-y-auto rounded-[24px] max-sm:left-3"
             style={{ width: `min(${width}px, calc(100vw - 24px))` }}
             initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 30, opacity: 0, transition: { duration: 0.18 } }} transition={{ duration: 0.5, ease: EXPO }}>
-            <div className="sticky top-0 z-[1] flex items-center justify-between gap-3 border-b border-[var(--cb-line)] bg-[var(--cb-float)] px-5 py-4">
+            <div className="sticky top-0 z-[1] flex items-center justify-between gap-3 border-b border-[var(--cb-line)] bg-[var(--cb-float)] px-4 py-3">
               <b className="text-[16px] font-bold">{title}</b>
               <button type="button" data-testid="sheet-close" onClick={onClose} className="cb-btn cb-btn-ghost h-9 w-9 p-0" aria-label="Закрыть"><X size={17} /></button>
             </div>
-            <div className="grid gap-4 p-5">{children}</div>
+            <div className="grid gap-3 p-4">{children}</div>
           </motion.aside>
         </div>
       )}
@@ -166,7 +166,7 @@ export function Sheet({ open, onClose, title, children, testId, width = 460 }: {
 
 export function Empty({ icon, title, hint, action }: { icon?: ReactNode; title: string; hint?: string; action?: ReactNode }) {
   return (
-    <div className="grid place-items-center gap-2 px-6 py-12 text-center">
+    <div className="grid place-items-center gap-2 px-6 py-8 text-center">
       {icon && <span className="cb-well grid h-12 w-12 place-items-center rounded-full text-[var(--cb-primary)]">{icon}</span>}
       <b className="text-[15px]">{title}</b>
       {hint && <p className="cb-muted max-w-sm text-[13px]">{hint}</p>}

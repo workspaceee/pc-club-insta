@@ -39,7 +39,7 @@ export default function Knowledge() {
   };
   const test = async () => { try { setHits((await api.post("/knowledge/search", { query: probe, k: 5 })).data); } catch (e) { toast.error(errText(e)); } };
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]" data-testid="knowledge-page">
+    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_380px]" data-testid="knowledge-page">
       <Pane>
         <PaneHead title="Материалы" hint="AI отвечает только по активным материалам. Изменения применяются сразу."
           right={<>
@@ -49,7 +49,7 @@ export default function Knowledge() {
           </>} />
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <PillTabs layoutId="kb-kind" variant="glass" label="Тип" value={kind} onSelect={setKind} items={[{ id: "all", label: "Все" }, ...Object.entries(KINDS).map(([id, label]) => ({ id, label }))]} />
-          <label className="relative min-w-[200px] flex-1"><Search size={15} className="cb-faint absolute left-3.5 top-1/2 -translate-y-1/2" /><input className="cb-input pl-9" placeholder="Поиск" value={qs} onChange={(e) => setQs(e.target.value)} data-testid="kb-search" /></label>
+          <label className="relative min-w-[200px] flex-1"><Search size={15} className="cb-faint absolute left-3.5 top-1/2 -translate-y-1/2" /><input className="cb-input !pl-9" placeholder="Поиск" value={qs} onChange={(e) => setQs(e.target.value)} data-testid="kb-search" /></label>
         </div>
         {list.isLoading ? <Loading /> : !list.data?.length ? <Empty icon={<BookOpen size={20} />} title="Нет материалов" hint="Добавьте FAQ, правила или загрузите документ." /> : (
           <ul className="grid gap-2">

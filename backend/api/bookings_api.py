@@ -115,3 +115,20 @@ async def set_status(rid: str, body: StatusIn, member=Depends(staff)):
     await audit("booking.status", f"Бронь {cur['category_name']} {cur['start_local'].replace('T', ' ')}: {cur['status']} → {body.status}",
                 actor=actor_of(member), details={"reservation_id": rid})
     return clean(await db.reservations.find_one({"id": rid}, {"_id": 0}))
+
+
+@router.post("/{rid}/remind")
+async def remind_now(rid: str, member=Depends(staff)):
+    """Send the booking reminder to the client right now (also if one was already sent)."""
+    from services.bookings.reminders import send_due
+    b = await db.reservations.find_one({"id": rid}, {"_id": 0})
+    if not b:
+        raise HTTPException(404, "Бронь не найдена")
+    if not b.get("conversation_id"):
+        raise HTTPException(409, "Бронь создана вручную без диалога — напоминание некуда отправить")
+    await db.reservations.update_one({"id": rid}, {"$set": {"reminder_sent_at": None}})
+    res = await send_due(force_ids=[rid])
+    if not res.get("sent"):
+        raise HTTPException(409, "Не удалось отправить: у Instagram закрыто 24-часовое окно переписки")
+    await audit("booking.reminder", "Напоминание отправлено вручную", actor=actor_of(member), details={"reservation_id": rid})
+    return res
