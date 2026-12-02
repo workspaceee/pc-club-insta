@@ -1,0 +1,63 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { Copy, RotateCcw, SendHorizontal } from "lucide-react";
+import { Btn, CONV_STATUS, Chip, Pane, PaneHead } from "@/components/corbel/ui";
+import { AIRuns, LinkedBookings, Thread } from "@/components/chat/Thread";
+import { errText, useApi, useGet, useSend } from "@/lib/api";
+
+const SAMPLES = ["Хочу забронировать два компьютера на 19:00", "Два VIP на три часа, завтра", "Сколько стоит час на PS5?", "А завтра кто-нибудь будет на смене?", "Позовите администратора"];
+const newSession = () => `sim-${Date.now().toString(36)}`;
+
+export default function TestChat() {
+  const nav = useNavigate();
+  const api = useApi();
+  const [session, setSession] = useState(() => localStorage.getItem("cb-sim") || newSession());
+  const [text, setText] = useState("");
+  const [lastExt, setLastExt] = useState<{ id: string; text: string } | null>(null);
+  const q = useGet<any>(["sim", session], `/simulator/${session}`, { refetchInterval: 1500 });
+  const send = useSend([["sim", session], ["convs"]]);
+  const conv = q.data?.conversation;
+  const submit = async (t: string, ext?: string) => {
+    if (!t.trim()) return;
+    localStorage.setItem("cb-sim", session);
+    const external_id = ext || `mid.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    try {
+      const r = await send.mutateAsync({ url: "/simulator/messages", data: { session_id: session, text: t, external_id } });
+      if (r.duplicate) toast.info("Повторная доставка отклонена: сообщение с этим ID уже обработано");
+      setLastExt({ id: external_id, text: t });
+      setText("");
+    } catch (e) { toast.error(errText(e)); }
+  };
+  const reset = () => { const s = newSession(); setSession(s); localStorage.setItem("cb-sim", s); setLastExt(null); };
+  const resume = async () => { try { await api.post(`/conversations/${conv.id}/resume`); q.refetch(); toast.success("AI снова ведёт диалог"); } catch (e) { toast.error(errText(e)); } };
+  return (
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <Pane className="flex min-h-[560px] flex-col" testId="test-chat">
+        <PaneHead title="Переписка как в Direct" hint="Сообщения проходят тот же путь, что и из Instagram: сохранение, дедупликация, очередь, AI и правила. Ответ остаётся в панели."
+          right={<>{conv && <Chip tone={CONV_STATUS[conv.status]?.tone} dot testId="sim-status">{CONV_STATUS[conv.status]?.label}</Chip>}<Btn size="sm" onClick={reset} testId="sim-reset-btn"><RotateCcw size={14} />Новый клиент</Btn></>} />
+        {conv && conv.status !== "AUTO" && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[16px] bg-[var(--cb-down-soft)] p-3 text-[13px]" data-testid="sim-handoff">
+            <span><b className="text-[var(--cb-down)]">Диалог передан менеджеру.</b> {conv.handoff?.reason} — AI больше не отвечает.</span>
+            <span className="flex gap-2"><Btn size="sm" onClick={() => nav(`/conversations/${conv.id}`)}>Открыть диалог</Btn><Btn size="sm" variant="ink" onClick={resume} testId="sim-resume-btn">Вернуть AI</Btn></span>
+          </div>
+        )}
+        <div className="cb-scroll -mx-1 mb-3 max-h-[58vh] min-h-[280px] flex-1 overflow-y-auto px-1">
+          {q.data?.messages?.length ? <Thread messages={q.data.messages} typing={q.data.processing} /> : <p className="cb-muted py-10 text-center text-[13px]">Напишите сообщение от имени клиента или выберите пример ниже.</p>}
+        </div>
+        <div className="mb-3 flex flex-wrap gap-1.5">{SAMPLES.map((s) => <button key={s} className="cb-btn cb-btn-sm" onClick={() => submit(s)} data-testid="sim-sample">{s}</button>)}</div>
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); submit(text); }}>
+          <input className="cb-input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Сообщение клиента…" data-testid="sim-input" />
+          <Btn type="submit" variant="ink" loading={send.isPending} testId="sim-send-btn"><SendHorizontal size={15} />Отправить</Btn>
+        </form>
+        {lastExt && <button className="cb-faint mt-2 inline-flex items-center gap-1.5 self-start text-[12px] hover:underline" onClick={() => submit(lastExt.text, lastExt.id)} data-testid="sim-duplicate-btn"><Copy size={12} />Повторить последнее событие с тем же ID (проверка дублей)</button>}
+      </Pane>
+      <div className="grid content-start gap-4">
+        {q.data?.conversation?.booking_draft && Object.keys(q.data.conversation.booking_draft).length > 0 && (
+          <Pane><PaneHead title="Собрано для брони" /><pre className="cb-code block whitespace-pre-wrap p-3">{JSON.stringify(q.data.conversation.booking_draft, null, 1)}</pre></Pane>
+        )}
+        <Pane testId="sim-ai-runs"><PaneHead title="Решения AI" hint="Структурированный результат модели и действие backend" /><AIRuns runs={q.data?.ai_runs || []} /></Pane>
+      </div>
+    </div>
+  );
+}

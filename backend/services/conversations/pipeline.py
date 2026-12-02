@@ -1,0 +1,306 @@
+"""Message processing (spec §5.3):
+manual-mode check -> intent/extraction by the model -> relevant data -> risk
+checks -> exactly one outcome: reply / clarify / backend action / handoff ->
+everything (input, model output, decision, reply) is stored in ai_runs.
+"""
+import logging
+import time
+
+from core.db import db
+from core.locks import LockBusy
+from core.utils import new_id, now_utc
+from services import settings_store
+from services.ai import llm, prompt
+from services.ai.contract import AIResult, parse_result
+from services.bookings import service as bk
+from services.conversations import service as cs
+from services.knowledge import rag
+from tasks.queue import Retry
+
+log = logging.getLogger("pipeline")
+FIELDS = ["category", "quantity", "date", "start_time", "duration_minutes"]
+RU_MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+
+
+class _SafeDict(dict):
+    def __missing__(self, key):
+        return ""
+
+
+def render(tpl: str, **kw) -> str:
+    return (tpl or "").format_map(_SafeDict(**kw)).strip()
+
+
+def ru_date(d: str) -> str:
+    try:
+        y, m, dd = d.split("-")
+        return f"{int(dd)} {RU_MONTHS[int(m) - 1]}"
+    except Exception:
+        return d
+
+
+class Outcome:
+    def __init__(self, kind: str, text: str = "", reason: str = "", code: str = "", booking: dict | None = None):
+        self.kind, self.text, self.reason, self.code, self.booking = kind, text, reason, code, booking
+
+    def dict(self):
+        return {"kind": self.kind, "text": self.text, "reason": self.reason, "code": self.code,
+                "booking_id": (self.booking or {}).get("id")}
+
+
+async def _call_model(ai: dict, system: str, user: str) -> tuple[AIResult | None, str, str]:
+    raw, err = "", ""
+    for _ in range(2):
+        try:
+            raw = await llm.complete(ai["llm"], system, user)
+            return parse_result(raw), raw, ""
+        except llm.LLMError as exc:
+            err = str(exc)
+            break
+        except Exception as exc:  # malformed JSON -> one more try
+            err = f"Некорректный ответ модели: {exc}"
+    return None, raw, err
+
+
+async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, dict]:
+    ai = await settings_store.get("ai")
+    business = await settings_store.get("business")
+    rules = await settings_store.get("booking_rules")
+    risk = await settings_store.get("risk")
+    templates = await settings_store.get("templates")
+    hand_on = risk.get("handoff_on", {})
+    joined = "\n".join(texts)
+    low = joined.lower()
+    trace: dict = {"texts": texts}
+
+    for kw in [*risk.get("forced_keywords", []), *risk.get("forced_topics", [])]:
+        if kw and kw.lower() in low:
+            return Outcome("handoff", reason=f"Тема требует участия человека: «{kw}»", code="forced_topic"), trace
+
+    categories = await db.resource_categories.find({"active": True}, {"_id": 0}).sort("sort", 1).to_list(100)
+    tariffs = await db.tariffs.find({"active": True}, {"_id": 0}).sort("sort", 1).to_list(300)
+    history = await db.messages.find({"conversation_id": conv["id"], "processing": {"$ne": "pending"}},
+                                     {"_id": 0, "direction": 1, "text": 1}).sort("created_at", -1).to_list(int(ai.get("history_messages", 14)))
+    history.reverse()
+    kb = await rag.search(joined + " " + " ".join(m.get("text") or "" for m in history[-2:] if m["direction"] == "in"),
+                          k=int(ai.get("knowledge_top_k", 5)))
+    now_local = bk.club_now(rules.get("timezone", "Europe/Moscow"))
+    draft = {k: v for k, v in (conv.get("booking_draft") or {}).items() if v is not None}
+    system = prompt.build_system(ai, business, rules)
+    user = prompt.build_user(business=business, rules=rules, categories=categories, tariffs=tariffs, knowledge=kb,
+                             history=history, draft=draft, offered=conv.get("offered"), now_local=now_local, new_messages=texts)
+    t0 = time.time()
+    result, raw, err = await _call_model(ai, system, user)
+    trace.update({"model": ai["llm"].get("model"), "provider": ai["llm"].get("provider"), "latency_ms": int((time.time() - t0) * 1000),
+                  "raw": raw[:4000], "knowledge": [{"item_id": k["item_id"], "title": k["title"], "score": k["score"]} for k in kb],
+                  "error": err})
+    if result is None:
+        if hand_on.get("api_error", True):
+            return Outcome("handoff", reason=f"Ошибка AI: {err[:160]}", code="ai_error"), trace
+        return Outcome("skip", reason=err, code="ai_error"), trace
+    trace["result"] = result.model_dump()
+    threshold = float(risk.get("confidence_threshold", 0.7))
+    clar = int(conv.get("clarify_count", 0))
+    max_clar = int(risk.get("max_clarifications", 3))
+
+    if result.intent == "complaint" and hand_on.get("complaint", True):
+        return Outcome("handoff", reason=result.handoff_reason or "Жалоба или конфликт", code="complaint"), trace
+    if result.intent == "human_request" and hand_on.get("human_request", True):
+        return Outcome("handoff", reason="Клиент просит сотрудника", code="human_request"), trace
+
+    ext = result.extracted.model_dump()
+    booking_mode = result.intent == "booking" or result.action in ("check_availability", "create_booking") or \
+        (draft and any(ext.get(f) is not None for f in FIELDS))
+    if booking_mode:
+        return await _booking(conv, result, draft, ext, categories, tariffs, rules, risk, templates, business,
+                              clar, max_clar, hand_on, dedupe), trace
+
+    if result.action == "handoff" or result.handoff_required:
+        if hand_on.get("unknown", True):
+            return Outcome("handoff", reason=result.handoff_reason or "Нет подтверждённой информации", code="unknown"), trace
+    if result.confidence < threshold:
+        if result.action == "ask_clarification" and clar < max_clar and result.reply_draft:
+            return Outcome("clarify", text=result.reply_draft, code="low_confidence"), trace
+        return Outcome("handoff", reason=f"Низкая уверенность ({result.confidence:.2f} < {threshold:.2f})", code="low_confidence"), trace
+    if result.intent == "business_question" and (not result.answer_found or not result.sources) and hand_on.get("unknown", True):
+        return Outcome("handoff", reason=result.handoff_reason or "Нет подтверждённого ответа в базе", code="unknown"), trace
+    if result.action == "ask_clarification" and result.reply_draft:
+        if clar >= max_clar and hand_on.get("ambiguous", True):
+            return Outcome("handoff", reason="Запрос остаётся неясным после уточнений", code="ambiguous"), trace
+        return Outcome("clarify", text=result.reply_draft), trace
+    if not result.reply_draft.strip():
+        return Outcome("handoff", reason="Модель не сформировала ответ", code="empty"), trace
+    return Outcome("reply", text=result.reply_draft.strip()), trace
+
+
+async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, templates, business,
+                   clar, max_clar, hand_on, dedupe) -> Outcome:
+    cat_ids = {c["id"]: c for c in categories}
+    merged = dict(draft)
+    for f in FIELDS:
+        if ext.get(f) is not None:
+            merged[f] = ext[f]
+    if merged.get("category") not in cat_ids:
+        merged.pop("category", None)
+    await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": merged}})
+    missing = [f for f in FIELDS if merged.get(f) in (None, "")]
+    if missing:
+        if clar >= max_clar and hand_on.get("ambiguous", True):
+            return Outcome("handoff", reason="Параметры брони остаются неясными после уточнений", code="ambiguous")
+        if result.action == "ask_clarification" and result.reply_draft.strip():
+            text = result.reply_draft.strip()
+        else:
+            names = " или ".join(c["name"] for c in categories)
+            text = render(templates.get(f"clarify_{'time' if missing[0] == 'start_time' else 'duration' if missing[0] == 'duration_minutes' else missing[0]}"), categories=names)
+        return Outcome("clarify", text=text, code="booking_missing:" + ",".join(missing))
+
+    cat = cat_ids[merged["category"]]
+    qty, dur = int(merged["quantity"]), int(merged["duration_minutes"])
+    total = bk.estimate_total(cat["id"], qty, dur, tariffs)
+    if qty > int(risk.get("max_quantity", 999)):
+        return Outcome("handoff", reason=f"Крупная бронь: {qty} мест (лимит {risk.get('max_quantity')})", code="limit_quantity")
+    if dur > int(risk.get("max_duration_minutes", 99999)):
+        return Outcome("handoff", reason=f"Длительная бронь: {dur} мин (лимит {risk.get('max_duration_minutes')})", code="limit_duration")
+    if total is not None and total > float(risk.get("max_total", 1e12)):
+        return Outcome("handoff", reason=f"Сумма брони {total:g} превышает лимит {risk.get('max_total')}", code="limit_total")
+    try:
+        start, end = bk.build_interval(merged["date"], merged["start_time"], dur)
+    except ValueError:
+        merged.pop("date", None)
+        await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": merged}})
+        return Outcome("clarify", text=render(templates.get("clarify_date")), code="bad_date")
+    cust = conv.get("customer") or {}
+    cur = business.get("currency") or "₽"
+    # Idempotency per conversation + slot: a follow-up "да, подтверждаю" must not create a second identical booking
+    same = await db.reservations.find_one({"conversation_id": conv["id"], "category_id": cat["id"], "start_local": start,
+                                           "end_local": end, "quantity": qty, "status": {"$in": list(bk.ACTIVE_STATUSES)}}, {"_id": 0})
+    if same:
+        await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": {}, "offered": None}})
+        state = "подтверждена" if same["status"] == "confirmed" else "ожидает подтверждения администратора"
+        return Outcome("reply", text=f"Эта бронь уже оформлена и {state}: {cat['name']} × {qty}, {ru_date(merged['date'])} "
+                                     f"с {start[11:16]} до {end[11:16]}. Если нужно что-то изменить — напишите.", code="booking_exists")
+    try:
+        booking = await bk.create_reservation(
+            category=cat, quantity=qty, start=start, end=end, rules=rules, status=rules.get("default_status", "confirmed"),
+            customer={**cust, "customer_id": conv["customer_id"], "channel": conv["channel"]}, conversation_id=conv["id"],
+            source="ai", tariffs=tariffs, idempotency_key=f"bk:{dedupe}")
+    except LockBusy:
+        raise Retry(1.5)
+    except bk.BookingError as e:
+        fmt = dict(category=cat["name"], quantity=qty, date=ru_date(merged["date"]), start=start[11:16], end=end[11:16])
+        if e.code == "unavailable" or e.code == "capacity":
+            alt = await bk.find_alternatives(cat, qty, start, end, rules, categories)
+            parts = []
+            if alt["times"]:
+                parts.append(" Свободное время для этой категории: " + ", ".join(alt["times"]) + ".")
+            if alt["categories"]:
+                parts.append(" Доступно в то же время: " + ", ".join(f"{c['name']} (свободно {c['free']})" for c in alt["categories"]) + ".")
+            await db.conversations.update_one({"id": conv["id"]}, {"$set": {"offered": {"for": fmt, **alt}}})
+            return Outcome("unavailable", text=render(templates.get("booking_unavailable"), free=alt["free_now"],
+                                                      alternatives="".join(parts), **fmt), code="unavailable")
+        reason = e.message.lower()
+        if e.code == "hours":
+            reason += f" (часы работы: {prompt.hours_text(rules)})"
+            merged.pop("start_time", None)
+        elif e.code in ("past", "too_far"):
+            merged.pop("date", None)
+            merged.pop("start_time", None)
+        elif e.code.startswith("duration"):
+            merged.pop("duration_minutes", None)
+        await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": merged}})
+        return Outcome("clarify", text=render(templates.get("booking_invalid"), reason=reason, **fmt), code=f"booking_{e.code}")
+    total_line = f" Ориентировочная стоимость: {booking['estimated_total']:g} {cur}." if booking.get("estimated_total") else ""
+    tpl = templates.get("booking_confirmed") if booking["status"] == "confirmed" else templates.get("booking_pending")
+    text = render(tpl, category=cat["name"], quantity=qty, date=ru_date(merged["date"]), start=start[11:16],
+                  end=end[11:16], total_line=total_line)
+    await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": {}, "offered": None, "last_booking_id": booking["id"]}})
+    from core.audit import audit
+    await audit("booking.created", f"Бронь: {cat['name']} × {qty}, {start.replace('T', ' ')}–{end[11:16]}", actor="ai",
+                details={"reservation_id": booking["id"], "conversation_id": conv["id"]})
+    return Outcome("booking", text=text, booking=booking, code="booking_created")
+
+
+async def process_conversation(conversation_id: str) -> None:
+    from core.locks import lease
+    try:
+        async with lease(f"conv:{conversation_id}", wait=0.5, ttl=120):
+            await _process(conversation_id)
+    except LockBusy:
+        raise Retry(2.0)
+
+
+async def _process(conversation_id: str) -> None:
+    conv = await db.conversations.find_one({"id": conversation_id}, {"_id": 0})
+    if not conv:
+        return
+    pending = await db.messages.find({"conversation_id": conversation_id, "direction": "in", "processing": "pending"},
+                                     {"_id": 0}).sort("created_at", 1).to_list(50)
+    if not pending:
+        return
+    ids = [m["id"] for m in pending]
+
+    async def mark(state: str, **extra):
+        await db.messages.update_many({"id": {"$in": ids}}, {"$set": {"processing": state, "processed_at": now_utc(), **extra}})
+
+    if conv["status"] != cs.AUTO:
+        await mark("skipped", skip_reason="manual_mode")
+        return
+    ai = await settings_store.get("ai")
+    if not ai.get("auto_reply_enabled", True):
+        await mark("skipped", skip_reason="auto_reply_disabled")
+        return
+    if conv["channel"] == "instagram":
+        ig = await settings_store.get("instagram")
+        if not ig.get("enabled", True):
+            await mark("skipped", skip_reason="instagram_disabled")
+            return
+
+    dedupe = pending[-1]["id"]
+    texts = [m["text"] for m in pending if m.get("text")]
+    run_id = new_id()
+    if not texts:
+        risk = await settings_store.get("risk")
+        templates = await settings_store.get("templates")
+        outcome = Outcome("handoff", reason="Вложение без текста", code="attachment") if risk["handoff_on"].get("attachment") \
+            else Outcome("reply", text=templates.get("attachment", ""), code="attachment")
+        trace = {"texts": []}
+    else:
+        outcome, trace = await decide(conv, texts, dedupe)
+
+    # status may have changed while the model was thinking: never answer over a human
+    fresh = await db.conversations.find_one({"id": conversation_id}, {"_id": 0})
+    if fresh["status"] != cs.AUTO:
+        outcome = Outcome("skip", reason="Диалог перешёл в ручной режим во время обработки", code="manual_mode")
+
+    await db.ai_runs.insert_one({"id": run_id, "conversation_id": conversation_id, "message_ids": ids,
+                                 "outcome": outcome.dict(), "trace": trace, "created_at": now_utc()})
+    await mark("processed", ai_run_id=run_id, outcome=outcome.kind)
+
+    if outcome.kind == "skip":
+        return
+    if outcome.kind == "handoff":
+        collected = {k: v for k, v in (fresh.get("booking_draft") or {}).items() if v is not None}
+        if collected.get("category"):
+            cat = await db.resource_categories.find_one({"id": collected["category"]}, {"_id": 0, "name": 1})
+            collected["category"] = (cat or {}).get("name", collected["category"])
+        await cs.handoff(fresh, reason=outcome.reason, code=outcome.code, last_message="\n".join(texts) or "[вложение]",
+                         collected=collected, dedupe_key=f"run:{dedupe}")
+        return
+
+    text = outcome.text
+    first = not await db.messages.find_one({"conversation_id": conversation_id, "direction": "out", "sender": "ai"})
+    if first and ai.get("greet_first_message"):
+        templates = await settings_store.get("templates")
+        business = await settings_store.get("business")
+        greet = render(templates.get("greeting"), manager_name=ai.get("manager_name", ""),
+                       club_name=business.get("club_name") or business.get("business_name") or "клуба")
+        if greet and not text.lower().startswith(("здравствуйте", "добрый", "привет")):
+            text = f"{greet} {text}"
+    inc = {"clarify_count": 1} if outcome.kind in ("clarify", "unavailable") else {}
+    reset = {"clarify_count": 0} if outcome.kind in ("reply", "booking") else {}
+    if inc:
+        await db.conversations.update_one({"id": conversation_id}, {"$inc": inc})
+    if reset:
+        await db.conversations.update_one({"id": conversation_id}, {"$set": reset})
+    await cs.queue_outbound(fresh, text, sender="ai", kind=outcome.kind, dedupe_key=f"reply:{dedupe}",
+                            meta={"ai_run_id": run_id, "booking_id": (outcome.booking or {}).get("id")})

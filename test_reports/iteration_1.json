@@ -1,0 +1,79 @@
+{
+  "summary": "Backend (66 checks via /app/backend_test.py + extra bookings/user-role checks) and UI (Clerk sign-in w/ OTP, dashboard, test chat booking/handoff/duplicate, conversations, bookings, all settings pages, integrations, audit, users, theme/palette, mobile) tested. Core flows work. Found: runtime crash on /test-chat (fixed by me), duplicate AI booking on repeated confirmation, mobile dock overflow, IG app secret not clearable.",
+  "backend_issues": {
+    "critical_bugs": [
+      {
+        "endpoint": "AI pipeline (simulator -> create_booking)",
+        "issue": "After AI already created a booking, a follow-up message like 'Да, подтверждаю. Имя Тест' makes the AI call create_booking again and a second identical booking (same customer, category, qty, slot) is created. Confirmed in /bookings (two identical Стандартные ×2 19:00-21:00 rows for the same customer) and in audit log.",
+        "impact": "Customer double-booking / wasted capacity (no overbooking beyond capacity, but duplicates for same conversation)",
+        "fix_priority": "HIGH"
+      }
+    ],
+    "flaky_endpoints": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Thread.tsx useEffect (FIXED by tester)",
+        "issue": "useEffect returned end.current?.scrollIntoView(...) result directly => React 19 'destroy is not a function' runtime error overlay crashing /test-chat and conversation detail on mount. Fixed by wrapping in braces; same fix applied to Shell.tsx palette localStorage effect.",
+        "selector": "[data-testid=thread]",
+        "fix_priority": "FIXED"
+      },
+      {
+        "component": "Mobile dock (390px)",
+        "issue": "Bottom dock is wider than viewport: first (Обзор) icon clipped on left and theme/palette icons clipped on right; palette toggle hidden on mobile; dock overlaps page bottom content.",
+        "selector": "nav[aria-label='Навигация']",
+        "fix_priority": "MEDIUM"
+      },
+      {
+        "component": "Knowledge toggle",
+        "issue": "Toggling kb item active switch gives no toast/feedback (minor)",
+        "selector": "[data-testid^=kb-active-]",
+        "fix_priority": "LOW"
+      },
+      {
+        "component": "Category save toast",
+        "issue": "Grammar: 'Категория сохранён' (should be 'сохранена')",
+        "selector": "toast",
+        "fix_priority": "LOW"
+      },
+      {
+        "component": "Dock tooltip spans",
+        "issue": "Top nav pill text 'Тестовый чат' matches hidden dock tooltip span (.cb-tipr) first; tooltips intercept text-based locators (use data-testid=dock-*)",
+        "selector": ".cb-tipr",
+        "fix_priority": "LOW"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Instagram settings",
+        "issue": "App secret can't be cleared once set (PUT with empty app_id leaves masked secret). Test secret 'TEST_SECRET_987654' (masked TEST···7654) and Instagram verify/app id test values remain in DB; please clear manually.",
+        "affected_selectors": ["[data-testid=ig-app-secret]"]
+      }
+    ],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "Clerk sign-in (email+password+OTP 424242) -> dashboard",
+    "401 without token on all /api routes except health, clerk/config, instagram/webhook",
+    "Dashboard KPIs, chart, occupancy, attention, upcoming, system status",
+    "Test chat: clarify -> AI booking created; AI runs panel shows intent/action/confidence",
+    "Handoff: 'Позовите администратора' -> status Ждёт менеджера, banner, AI silent, 'Вернуть AI' resumes",
+    "Duplicate event button -> toast, no 2nd processing (API duplicate=true)",
+    "Conversations: filters, search, detail, take/pause/resume",
+    "Bookings: date nav, heatmap, list, status select, new booking sheet, availability check, overbook -> 409 toast, create ok",
+    "Server-side overbooking/capacity/out-of-hours/too_far/bad date validation (409/422)",
+    "Settings business/ai/templates/risk save+persist+revert; save bar states; LLM test OK (claude-sonnet-5-5)",
+    "Booking settings categories CRUD, tariffs CRUD, KB add/edit/toggle/delete/search/probe/upload",
+    "Instagram settings: secret masked, check list, webhook URL; Telegram invalid token -> error toast",
+    "Webhook GET wrong token 403; POST bad/no signature 403",
+    "Audit log + group filter; Users role select; demote last admin -> 409 toast",
+    "Dark/light theme and palette switcher; no horizontal overflow at 390px"
+  ],
+  "test_report_links": ["/app/backend_test.py"],
+  "success_percentage": "backend: 97% (63/66 initial; 3 failures were test-artifacts for date 2030 'too_far', re-verified OK), frontend: ~92%",
+  "updated_files": ["/app/frontend/src/components/chat/Thread.tsx", "/app/frontend/src/components/layout/Shell.tsx", "/app/backend_test.py"],
+  "action_item_for_main_agent": "1) Prevent AI duplicate booking: after create_booking, clear booking_draft / make create idempotent per conversation+slot so confirmations like 'Да, подтверждаю' don't re-create. 2) Fix mobile dock overflow at 390px (items clipped). 3) Allow clearing Instagram app secret & clear leftover TEST secret/app id in DB. 4) Minor: toast grammar, toggle feedback. Note test data left: conversations from simulator (@test_client, TEST_ sessions), cancelled TEST bookings, one conversation (main agent's original 'Ждёт менеджера') was resumed to AI during my take/pause/resume test, 2nd Clerk user exists in Users list.",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

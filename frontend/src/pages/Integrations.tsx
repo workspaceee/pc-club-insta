@@ -1,0 +1,154 @@
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
+import { Check, Copy, ExternalLink, Instagram, Send, X } from "lucide-react";
+import { Btn, Chip, Field, Loading, Pane, PaneHead, SecretField, SwitchRow, Tile } from "@/components/corbel/ui";
+import { errText, fmtDateTime, useApi, useGet } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+
+function CopyRow({ label, value, testId }: { label: string; value: string; testId: string }) {
+  return (
+    <Field label={label}>
+      <div className="flex gap-2"><code className="cb-code flex-1 !py-2.5" data-testid={testId}>{value}</code>
+        <Btn size="sm" onClick={() => { navigator.clipboard?.writeText(value); toast.success("Скопировано"); }} title="Копировать"><Copy size={14} /></Btn></div>
+    </Field>
+  );
+}
+
+const Mark = ({ ok, label }: { ok: boolean; label: string }) => (
+  <li className="flex items-center gap-2 text-[13px]"><span className={`grid h-5 w-5 place-items-center rounded-full ${ok ? "bg-[var(--cb-up-soft)] text-[var(--cb-up)]" : "bg-[var(--cb-down-soft)] text-[var(--cb-down)]"}`}>{ok ? <Check size={12} /> : <X size={12} />}</span>{label}</li>
+);
+
+export function InstagramPage() {
+  const api = useApi();
+  const qc = useQueryClient();
+  const [sp, setSp] = useSearchParams();
+  const q = useGet<any>(["ig"], "/integrations/instagram");
+  const events = useGet<any[]>(["ig-events"], "/integrations/instagram/events", { refetchInterval: 15000 });
+  const [form, setForm] = useState({ app_id: "", app_secret: "", verify_token: "" });
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState("");
+  const [check, setCheck] = useState<any>(null);
+  useEffect(() => { if (q.data) setForm((f) => ({ ...f, app_id: q.data.app_id })); }, [q.data]);
+  useEffect(() => {
+    const o = sp.get("oauth");
+    if (o === "ok") toast.success("Instagram подключён");
+    if (o === "error") toast.error(`Не удалось подключить: ${sp.get("message") || "ошибка"}`);
+    if (o) setSp({}, { replace: true });
+  }, [sp, setSp]);
+  if (q.isLoading || !q.data) return <Loading />;
+  const s = q.data;
+  const run = async (name: string, fn: () => Promise<any>, ok?: string) => {
+    setBusy(name);
+    try { const r = await fn(); if (r?.data?.state || r?.data?.app_id !== undefined) qc.setQueryData(["ig"], r.data.state || r.data); if (ok) toast.success(ok); return r; }
+    catch (e) { toast.error(errText(e)); } finally { setBusy(""); }
+  };
+  const save = () => run("save", () => api.put("/integrations/instagram", form), "Настройки приложения сохранены").then(() => setForm({ app_id: form.app_id, app_secret: "", verify_token: "" }));
+  const oauth = async () => { const r = await run("oauth", () => api.get("/integrations/instagram/oauth/start")); if (r?.data?.url) window.location.href = r.data.url; };
+  const manual = () => run("token", () => api.post("/integrations/instagram/token", { access_token: token }), "Токен принят").then(() => setToken(""));
+  const doCheck = async () => { const r = await run("check", () => api.post("/integrations/instagram/check")); if (r) setCheck(r.data); };
+  const disconnect = () => window.confirm("Отключить Instagram? AI перестанет отвечать в Direct.") && run("disc", () => api.post("/integrations/instagram/disconnect"), "Instagram отключён");
+  return (
+    <div className="grid gap-4" data-testid="instagram-page">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+        <Tile tone={s.connected ? "mint" : "coral"} testId="ig-status">
+          <div className="mb-3 flex items-center gap-2"><Instagram size={20} /><b className="text-[16px]">Instagram Direct</b></div>
+          <p className="text-[26px] font-semibold tracking-[-0.02em]">{s.connected ? `@${s.username}` : "Не подключён"}</p>
+          <ul className="cb-muted mt-3 grid gap-1 text-[13px]">
+            <li>Вебхук-подписка: <b>{s.subscribed ? "активна" : "нет"}</b></li>
+            <li>Токен действует до: <b>{fmtDateTime(s.token_expires_at)}</b></li>
+            <li>Последний вебхук: <b>{fmtDateTime(s.last_webhook_at)}</b> · последняя отправка: <b>{fmtDateTime(s.last_send_at)}</b></li>
+            <li>Graph API: <b>{s.graph_version}</b></li>
+          </ul>
+          {s.last_error && <p className="mt-3 rounded-[12px] bg-[var(--cb-glass-2)] p-2.5 text-[12.5px] text-[var(--cb-down)]" data-testid="ig-last-error">{s.last_error}</p>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Btn size="sm" onClick={doCheck} loading={busy === "check"} testId="ig-check-btn">Проверить подключение</Btn>
+            {s.connected && <Btn size="sm" variant="ghost" onClick={disconnect} loading={busy === "disc"} testId="ig-disconnect-btn">Отключить</Btn>}
+          </div>
+          {check && <ul className="mt-3 grid gap-1.5" data-testid="ig-check-result"><Mark ok={check.checks.app_id} label="App ID" /><Mark ok={check.checks.app_secret} label="App Secret" /><Mark ok={check.checks.verify_token} label="Verify token" /><Mark ok={check.checks.token} label="Токен доступа" /><Mark ok={check.checks.subscribed} label="Подписка на сообщения" />{check.detail && <li className="text-[12px] text-[var(--cb-down)]">{check.detail}</li>}<li className="cb-faint text-[12px]">Получено вебхуков: {check.webhook_events}</li></ul>}
+        </Tile>
+        <Pane>
+          <PaneHead title="1. Приложение Meta" hint="developers.facebook.com → ваше приложение → Instagram → API setup with Instagram login" />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Instagram App ID"><input className="cb-input" value={form.app_id} onChange={(e) => setForm({ ...form, app_id: e.target.value })} data-testid="ig-app-id" /></Field>
+            <SecretField label="Instagram App Secret" view={s.app_secret} value={form.app_secret} onChange={(v) => setForm({ ...form, app_secret: v })} testId="ig-app-secret" />
+            <SecretField label="Verify token вебхука" view={s.verify_token} value={form.verify_token} onChange={(v) => setForm({ ...form, verify_token: v })} testId="ig-verify-token" hint="Придумайте любую строку и введите её также в настройках Webhooks в Meta" />
+          </div>
+          <div className="mt-4 grid gap-3"><CopyRow label="Callback URL вебхука (поле messages)" value={s.webhook_url} testId="ig-webhook-url" /><CopyRow label="OAuth Redirect URI" value={s.redirect_uri} testId="ig-redirect-uri" /></div>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            {(s.app_secret.set || s.verify_token.set || s.app_id) && <Btn variant="ghost" onClick={() => window.confirm("Удалить сохранённые App ID, App Secret и Verify token?") && run("clear", () => api.put("/integrations/instagram", { app_id: "", clear_app_secret: true, clear_verify_token: true }), "Данные приложения удалены").then(() => setForm({ app_id: "", app_secret: "", verify_token: "" }))} loading={busy === "clear"} testId="ig-clear-app-btn">Очистить данные приложения</Btn>}
+            <Btn variant="ink" onClick={save} loading={busy === "save"} testId="ig-save-btn">Сохранить</Btn></div>
+        </Pane>
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Pane>
+          <PaneHead title="2. Подключить аккаунт" hint="Вход через Instagram для профессионального аккаунта клуба" />
+          <Btn variant="ink" onClick={oauth} loading={busy === "oauth"} testId="ig-oauth-btn"><ExternalLink size={15} />Войти через Instagram</Btn>
+          <p className="cb-faint mt-3 text-[12px]">Запрашиваемые разрешения: {s.scopes.join(", ")}</p>
+          <div className="mt-5 grid gap-2 border-t border-[var(--cb-line)] pt-4">
+            <SecretField label="Или вставьте долгосрочный токен из кабинета Meta" view={s.access_token} value={token} onChange={setToken} testId="ig-manual-token" />
+            <div><Btn onClick={manual} disabled={!token} loading={busy === "token"} testId="ig-token-btn">Подключить по токену</Btn></div>
+          </div>
+          <div className="mt-4"><SwitchRow title="Принимать сообщения из Instagram" hint="Выключите, чтобы временно игнорировать вебхуки" on={s.enabled} onChange={(v) => run("en", () => api.put("/integrations/instagram", { enabled: v }))} testId="ig-enabled" /></div>
+        </Pane>
+        <Pane testId="ig-events">
+          <PaneHead title="Последние вебхуки" hint="Сырые события от Meta для диагностики" />
+          {!events.data?.length ? <p className="cb-muted text-[13px]">Событий пока не было. После подключения напишите в Direct клуба с другого аккаунта.</p> : (
+            <ul className="grid gap-1.5 text-[12.5px]">{events.data.map((e: any, i: number) => (
+              <li key={e.id || i} className="flex items-center justify-between gap-2 rounded-[12px] bg-[var(--cb-surface-2)] px-3 py-2"><span className="truncate">{e.summary || e.kind || "событие"}</span><span className="flex flex-none items-center gap-2">{e.status && <Chip>{e.status}</Chip>}<span className="cb-faint">{fmtDateTime(e.received_at)}</span></span></li>
+            ))}</ul>
+          )}
+        </Pane>
+      </div>
+    </div>
+  );
+}
+
+export function TelegramPage() {
+  const api = useApi();
+  const qc = useQueryClient();
+  const q = useGet<any>(["tg"], "/integrations/telegram");
+  const [token, setToken] = useState("");
+  const [chat, setChat] = useState<string | null>(null);
+  const [chats, setChats] = useState<any[] | null>(null);
+  const [busy, setBusy] = useState("");
+  if (q.isLoading || !q.data) return <Loading />;
+  const s = q.data;
+  const chatId = chat ?? s.chat_id;
+  const run = async (name: string, fn: () => Promise<any>, ok?: string) => {
+    setBusy(name);
+    try { const r = await fn(); if (r?.data?.bot_token) qc.setQueryData(["tg"], r.data); if (ok) toast.success(ok); return r; } catch (e) { toast.error(errText(e)); } finally { setBusy(""); }
+  };
+  const save = () => run("save", () => api.put("/integrations/telegram", { bot_token: token, chat_id: chatId }), "Сохранено").then(() => { setToken(""); setChat(null); });
+  const find = async () => { const r = await run("chats", () => api.get("/integrations/telegram/chats")); if (r) setChats(r.data); };
+  const test = async () => { const r = await run("test", () => api.post("/integrations/telegram/test")); if (r) { r.data.ok ? toast.success("Тестовое уведомление отправлено") : toast.error(r.data.error); q.refetch(); } };
+  const ready = s.bot_token.set && !!s.chat_id;
+  return (
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]" data-testid="telegram-page">
+      <Tile tone={ready ? "mint" : "coral"} testId="tg-status">
+        <div className="mb-3 flex items-center gap-2"><Send size={19} /><b className="text-[16px]">Telegram для менеджера</b></div>
+        <p className="text-[26px] font-semibold tracking-[-0.02em]">{ready ? (s.bot_username ? `@${s.bot_username}` : "Подключён") : "Не настроен"}</p>
+        <ul className="cb-muted mt-3 grid gap-1 text-[13px]"><li>Чат получателя: <b>{s.chat_id || "—"}</b></li><li>Последний тест: <b>{fmtDateTime(s.last_test_at)}</b></li></ul>
+        <p className="cb-muted mt-3 text-[12.5px]">При каждой передаче диалога бот присылает: клиента, канал, последнее сообщение, причину, собранные данные и ссылку на диалог.</p>
+        {s.last_error && <p className="mt-3 rounded-[12px] bg-[var(--cb-glass-2)] p-2.5 text-[12.5px] text-[var(--cb-down)]" data-testid="tg-last-error">{s.last_error}</p>}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Btn size="sm" onClick={test} disabled={!ready} loading={busy === "test"} testId="tg-test-btn">Отправить тест</Btn>
+          {s.bot_token.set && <Btn size="sm" variant="ghost" onClick={() => window.confirm("Отключить Telegram-уведомления?") && run("disc", () => api.post("/integrations/telegram/disconnect"), "Telegram отключён")} testId="tg-disconnect-btn">Отключить</Btn>}
+        </div>
+      </Tile>
+      <Pane>
+        <PaneHead title="Настройка бота" hint="1) Создайте бота у @BotFather и скопируйте токен. 2) Напишите боту любое сообщение (или добавьте его в группу). 3) Найдите чат ниже." />
+        <div className="grid gap-4">
+          <SecretField label="Токен бота" view={s.bot_token} value={token} onChange={setToken} testId="tg-token" />
+          <Field label="Chat ID менеджера или группы"><div className="flex gap-2"><input className="cb-input" value={chatId} onChange={(e) => setChat(e.target.value)} data-testid="tg-chat-id" /><Btn onClick={find} disabled={!s.bot_token.set} loading={busy === "chats"} testId="tg-find-chats-btn">Найти чаты</Btn></div></Field>
+          {chats && (chats.length === 0 ? <p className="cb-muted text-[13px]">Бот ещё не получал сообщений. Напишите ему и повторите.</p> : (
+            <ul className="grid gap-1.5">{chats.map((c: any) => <li key={c.id}><button className="cb-row flex w-full items-center justify-between rounded-[12px] px-3 py-2 text-left text-[13px]" onClick={() => setChat(String(c.id))} data-testid={`tg-chat-${c.id}`}><span>{c.title || c.name || c.username || c.id}</span><span className="cb-faint">{c.type} · {c.id}</span></button></li>)}</ul>
+          ))}
+          {!s.bot_token.set && <p className="cb-faint text-[12px]">Сначала сохраните токен — потом можно найти чаты.</p>}
+          <SwitchRow title="Отправлять уведомления" on={s.enabled} onChange={(v) => run("en", () => api.put("/integrations/telegram", { enabled: v }))} testId="tg-enabled" />
+          <div className="flex justify-end"><Btn variant="ink" onClick={save} disabled={!token && chatId === s.chat_id} loading={busy === "save"} testId="tg-save-btn">Сохранить</Btn></div>
+        </div>
+      </Pane>
+    </div>
+  );
+}

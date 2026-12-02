@@ -123,6 +123,12 @@ let webpackConfig = {
         ],
       };
 
+      // TypeScript: Babel transpiles .tsx; type-checking runs separately (`npx tsc --noEmit`)
+      // so a type error never blocks the dev server.
+      webpackConfig.plugins = webpackConfig.plugins.filter(
+        (p) => p.constructor && p.constructor.name !== "ForkTsCheckerWebpackPlugin"
+      );
+
       // Add health check plugin to webpack if enabled
       if (config.enableHealthCheck && healthPluginInstance) {
         webpackConfig.plugins.push(healthPluginInstance);

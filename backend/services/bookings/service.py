@@ -1,0 +1,209 @@
+"""Bookings by resource category and capacity (never by physical device).
+
+Availability = category capacity - peak concurrent usage inside the requested
+interval. Creation runs inside a per-category lease lock so two simultaneous
+requests for the last seats cannot both succeed (PostgreSQL version: a single
+transaction with SELECT ... FOR UPDATE on the category row).
+All times are club-local wall-clock strings "YYYY-MM-DDTHH:MM" (fixed width,
+so lexicographic comparison == chronological).
+"""
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from core.db import db
+from core.locks import lease
+from core.utils import new_id, now_utc
+
+FMT = "%Y-%m-%dT%H:%M"
+ACTIVE_STATUSES = ["pending", "confirmed"]
+STATUSES = ["pending", "confirmed", "cancelled", "completed"]
+WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def to_local(dt_str: str) -> datetime:
+    return datetime.strptime(dt_str, FMT)
+
+
+def fmt(dt: datetime) -> str:
+    return dt.strftime(FMT)
+
+
+def club_now(tz: str) -> datetime:
+    try:
+        z = ZoneInfo(tz)
+    except Exception:
+        z = ZoneInfo("Europe/Moscow")
+    return datetime.now(z).replace(tzinfo=None, second=0, microsecond=0)
+
+
+def build_interval(date: str, start_time: str, duration_minutes: int) -> tuple[str, str]:
+    start = datetime.strptime(f"{date}T{start_time}", FMT)
+    end = start + timedelta(minutes=int(duration_minutes))
+    return fmt(start), fmt(end)
+
+
+def peak_usage(reservations: list[dict], start: str, end: str) -> int:
+    events = []
+    for r in reservations:
+        s = max(r["start_local"], start)
+        e = min(r["end_local"], end)
+        if s < e:
+            events.append((s, 1, r["quantity"]))
+            events.append((e, 0, -r["quantity"]))
+    events.sort(key=lambda x: (x[0], x[1]))  # ends (0) before starts (1) at same instant
+    cur = peak = 0
+    for _, _, q in events:
+        cur += q
+        peak = max(peak, cur)
+    return peak
+
+
+async def overlapping(category_id: str, start: str, end: str, exclude_id: str | None = None) -> list[dict]:
+    q = {"category_id": category_id, "status": {"$in": ACTIVE_STATUSES},
+         "start_local": {"$lt": end}, "end_local": {"$gt": start}}
+    if exclude_id:
+        q["id"] = {"$ne": exclude_id}
+    return await db.reservations.find(q, {"_id": 0}).to_list(2000)
+
+
+async def availability(category: dict, start: str, end: str, exclude_id: str | None = None) -> int:
+    used = peak_usage(await overlapping(category["id"], start, end, exclude_id), start, end)
+    return max(0, int(category.get("capacity", 0)) - used)
+
+
+def hours_for(date: str, rules: dict) -> tuple[str, str] | None:
+    """Opening interval (local strings) for a calendar date, or None if closed."""
+    if rules.get("open_24_7"):
+        return f"{date}T00:00", fmt(datetime.strptime(date, "%Y-%m-%d") + timedelta(days=1))
+    day = WEEKDAYS[datetime.strptime(date, "%Y-%m-%d").weekday()]
+    h = (rules.get("working_hours") or {}).get(day) or {}
+    if h.get("closed") or not h.get("open") or not h.get("close"):
+        return None
+    open_dt = datetime.strptime(f"{date}T{h['open']}", FMT)
+    close_dt = datetime.strptime(f"{date}T{h['close']}", FMT)
+    if close_dt <= open_dt:
+        close_dt += timedelta(days=1)
+    return fmt(open_dt), fmt(close_dt)
+
+
+def within_hours(start: str, end: str, rules: dict) -> bool:
+    d = to_local(start)
+    for date in (d.date(), (d - timedelta(days=1)).date()):  # overnight shift from the previous day
+        iv = hours_for(date.isoformat(), rules)
+        if iv and iv[0] <= start and end <= iv[1]:
+            return True
+    return False
+
+
+def estimate_total(category_id: str, quantity: int, duration_minutes: int, tariffs: list[dict]) -> float | None:
+    hourly = [t for t in tariffs if t.get("active", True) and t.get("category_id") == category_id and t.get("unit") == "hour"]
+    if not hourly:
+        return None
+    price = min(float(t.get("price") or 0) for t in hourly)
+    return round(price * quantity * duration_minutes / 60, 2)
+
+
+class BookingError(Exception):
+    def __init__(self, code: str, message: str, available: int | None = None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.available = available
+
+
+async def validate_request(category: dict, quantity: int, start: str, end: str, rules: dict) -> None:
+    if not category or not category.get("active", True):
+        raise BookingError("category", "Категория недоступна")
+    if quantity < 1:
+        raise BookingError("quantity", "Количество должно быть не меньше 1")
+    if quantity > int(category.get("capacity", 0)):
+        raise BookingError("capacity", "Запрошено больше мест, чем есть в категории", int(category.get("capacity", 0)))
+    dur = (to_local(end) - to_local(start)).total_seconds() / 60
+    if dur < int(rules.get("min_duration_minutes", 60)):
+        raise BookingError("duration_min", "Слишком короткая длительность")
+    if dur > int(rules.get("max_duration_minutes", 720)):
+        raise BookingError("duration_max", "Слишком долгая длительность")
+    now = club_now(rules.get("timezone", "Europe/Moscow"))
+    if to_local(start) < now + timedelta(minutes=int(rules.get("min_lead_minutes", 0))):
+        raise BookingError("past", "Время уже прошло или слишком близко")
+    if to_local(start) > now + timedelta(days=int(rules.get("max_days_ahead", 30))):
+        raise BookingError("too_far", "Слишком далеко вперёд")
+    if not within_hours(start, end, rules):
+        raise BookingError("hours", "Вне часов работы клуба")
+
+
+async def create_reservation(*, category: dict, quantity: int, start: str, end: str, rules: dict,
+                             status: str = "confirmed", customer: dict | None = None,
+                             conversation_id: str | None = None, source: str = "ai",
+                             note: str = "", tariffs: list[dict] | None = None,
+                             idempotency_key: str | None = None) -> dict:
+    """Check capacity and write the reservation as one protected operation."""
+    await validate_request(category, quantity, start, end, rules)
+    async with lease(f"booking:{category['id']}"):
+        if idempotency_key:
+            existing = await db.reservations.find_one({"idempotency_key": idempotency_key}, {"_id": 0})
+            if existing:
+                return existing
+        free = await availability(category, start, end)
+        if quantity > free:
+            raise BookingError("unavailable", "Недостаточно свободных мест", free)
+        dur = int((to_local(end) - to_local(start)).total_seconds() / 60)
+        doc = {
+            "id": new_id(), "category_id": category["id"], "category_name": category["name"],
+            "quantity": quantity, "start_local": start, "end_local": end, "duration_minutes": dur,
+            "status": status, "source": source, "conversation_id": conversation_id,
+            "customer": customer or {}, "note": note,
+            "estimated_total": estimate_total(category["id"], quantity, dur, tariffs or []),
+            "idempotency_key": idempotency_key, "created_at": now_utc(), "updated_at": now_utc(),
+        }
+        await db.reservations.insert_one(doc)
+        doc.pop("_id", None)
+        return doc
+
+
+async def find_alternatives(category: dict, quantity: int, start: str, end: str, rules: dict,
+                            categories: list[dict], max_items: int = 3) -> dict:
+    """Actual free quantity, nearby start times for the same category, other categories."""
+    free_now = await availability(category, start, end)
+    dur = to_local(end) - to_local(start)
+    step = timedelta(minutes=int(rules.get("slot_step_minutes", 30)))
+    times = []
+    s0 = to_local(start)
+    now = club_now(rules.get("timezone", "Europe/Moscow"))
+    offsets = []
+    for i in range(1, 9):
+        offsets += [i, -i]
+    for i in offsets:
+        s = s0 + step * i
+        if s < now:
+            continue
+        ss, ee = fmt(s), fmt(s + dur)
+        if not within_hours(ss, ee, rules):
+            continue
+        if await availability(category, ss, ee) >= quantity:
+            times.append(ss[11:16] if ss[:10] == start[:10] else ss.replace("T", " "))
+        if len(times) >= max_items:
+            break
+    others = []
+    for c in categories:
+        if c["id"] == category["id"] or not c.get("active", True):
+            continue
+        f = await availability(c, start, end)
+        if f >= quantity:
+            others.append({"name": c["name"], "free": f})
+    return {"free_now": free_now, "times": sorted(times), "categories": others[:max_items]}
+
+
+async def day_load(date: str, categories: list[dict], step_minutes: int = 60) -> list[dict]:
+    """Per-category hourly occupancy for the bookings timeline / heatmap."""
+    out = []
+    start_day = datetime.strptime(date, "%Y-%m-%d")
+    for c in categories:
+        cells = []
+        rs = await overlapping(c["id"], fmt(start_day), fmt(start_day + timedelta(days=1)))
+        for h in range(0, 24 * 60, step_minutes):
+            s = fmt(start_day + timedelta(minutes=h))
+            e = fmt(start_day + timedelta(minutes=h + step_minutes))
+            cells.append({"time": s[11:16], "used": peak_usage(rs, s, e)})
+        out.append({"category_id": c["id"], "name": c["name"], "capacity": c.get("capacity", 0), "cells": cells})
+    return out

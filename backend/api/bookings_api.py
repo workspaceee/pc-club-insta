@@ -1,0 +1,117 @@
+"""Бронирования: список, ручное создание (та же защищённая операция), статусы, загрузка."""
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from api.deps import actor_of, staff
+from core.audit import audit
+from core.db import db
+from core.locks import LockBusy
+from core.utils import clean, now_utc
+from services import settings_store
+from services.bookings import service as bk
+
+router = APIRouter(prefix="/api/bookings")
+
+
+class BookingIn(BaseModel):
+    category_id: str
+    quantity: int = Field(ge=1)
+    date: str
+    start_time: str
+    duration_minutes: int = Field(ge=15)
+    customer_name: str = ""
+    customer_contact: str = ""
+    note: str = ""
+    status: str = "confirmed"
+
+
+class StatusIn(BaseModel):
+    status: str
+
+
+async def _category(cid: str) -> dict:
+    cat = await db.resource_categories.find_one({"id": cid}, {"_id": 0})
+    if not cat:
+        raise HTTPException(404, "Категория не найдена")
+    return cat
+
+
+@router.get("")
+async def list_bookings(date: str = "", status: str = "", category_id: str = "", scope: str = "", _=Depends(staff)):
+    q: dict = {}
+    if date:
+        nxt = (datetime.strptime(date, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+        q["start_local"] = {"$lt": f"{nxt}T00:00"}
+        q["end_local"] = {"$gt": f"{date}T00:00"}
+    if status:
+        q["status"] = {"$in": status.split(",")}
+    if category_id:
+        q["category_id"] = category_id
+    if scope == "upcoming":
+        rules = await settings_store.get("booking_rules")
+        q["end_local"] = {"$gt": bk.fmt(bk.club_now(rules["timezone"]))}
+    return clean(await db.reservations.find(q, {"_id": 0}).sort("start_local", 1).to_list(1000))
+
+
+@router.get("/availability")
+async def check_availability(category_id: str, date: str, start_time: str, duration_minutes: int, _=Depends(staff)):
+    cat = await _category(category_id)
+    rules = await settings_store.get("booking_rules")
+    start, end = bk.build_interval(date, start_time, duration_minutes)
+    free = await bk.availability(cat, start, end)
+    return {"category": cat["name"], "capacity": cat["capacity"], "free": free, "start": start, "end": end,
+            "within_hours": bk.within_hours(start, end, rules)}
+
+
+@router.get("/day-load")
+async def day_load(date: str, _=Depends(staff)):
+    cats = await db.resource_categories.find({"active": True}, {"_id": 0}).sort("sort", 1).to_list(100)
+    return await bk.day_load(date, cats)
+
+
+@router.post("")
+async def create_booking(body: BookingIn, member=Depends(staff)):
+    cat = await _category(body.category_id)
+    rules = await settings_store.get("booking_rules")
+    tariffs = await db.tariffs.find({"active": True}, {"_id": 0}).to_list(300)
+    if body.status not in ("pending", "confirmed"):
+        raise HTTPException(422, "Недопустимый статус")
+    try:
+        start, end = bk.build_interval(body.date, body.start_time, body.duration_minutes)
+        doc = await bk.create_reservation(category=cat, quantity=body.quantity, start=start, end=end, rules=rules,
+                                          status=body.status, source="manual", note=body.note, tariffs=tariffs,
+                                          customer={"name": body.customer_name, "contact": body.customer_contact})
+    except ValueError:
+        raise HTTPException(422, "Неверная дата или время")
+    except LockBusy:
+        raise HTTPException(409, "Категория сейчас бронируется другим запросом, повторите")
+    except bk.BookingError as e:
+        raise HTTPException(409, {"code": e.code, "message": e.message, "available": e.available})
+    await audit("booking.created", f"Ручная бронь: {cat['name']} × {body.quantity}, {start.replace('T', ' ')}–{end[11:16]}",
+                actor=actor_of(member), details={"reservation_id": doc["id"]})
+    return clean(doc)
+
+
+@router.patch("/{rid}")
+async def set_status(rid: str, body: StatusIn, member=Depends(staff)):
+    if body.status not in bk.STATUSES:
+        raise HTTPException(422, "Недопустимый статус")
+    cur = await db.reservations.find_one({"id": rid}, {"_id": 0})
+    if not cur:
+        raise HTTPException(404, "Не найдено")
+    if body.status in bk.ACTIVE_STATUSES and cur["status"] not in bk.ACTIVE_STATUSES:
+        cat = await _category(cur["category_id"])
+        try:
+            async with __import__("core.locks", fromlist=["lease"]).lease(f"booking:{cat['id']}"):
+                if await bk.availability(cat, cur["start_local"], cur["end_local"], exclude_id=rid) < cur["quantity"]:
+                    raise HTTPException(409, "Недостаточно свободных мест, чтобы вернуть бронь")
+                await db.reservations.update_one({"id": rid}, {"$set": {"status": body.status, "updated_at": now_utc()}})
+        except LockBusy:
+            raise HTTPException(409, "Повторите попытку")
+    else:
+        await db.reservations.update_one({"id": rid}, {"$set": {"status": body.status, "updated_at": now_utc()}})
+    await audit("booking.status", f"Бронь {cur['category_name']} {cur['start_local'].replace('T', ' ')}: {cur['status']} → {body.status}",
+                actor=actor_of(member), details={"reservation_id": rid})
+    return clean(await db.reservations.find_one({"id": rid}, {"_id": 0}))
