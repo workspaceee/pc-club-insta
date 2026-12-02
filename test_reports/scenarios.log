@@ -1,0 +1,101 @@
+=== test_core_poc
+PASS RAG finds age rules — ['k1', 'k2']
+PASS RAG finds payment — ['k3', 'k2', 'k1']
+PASS availability after 1 of 2
+PASS 6 concurrent requests for last seat -> exactly 1 success — [False, False, False, False, True, False]
+PASS adjacent interval is free (no overlap at boundary)
+PASS alternatives suggested — {'free_now': 0, 'times': ['17:00', '21:00', '21:30'], 'categories': [{'name': 'VIP', 'free': 3}]}
+PASS signature valid
+PASS signature tampered rejected
+PASS LLM 'Хочу забронировать два компьютера на 19:00' — 3.4s booking/ask_clarification conf=0.9 ext={'category': None, 'quantity': 2, 'date': None, 'start_time': '19:00', 'duration_minutes': None} draft='Уточните, пожалуйста: какая категория (стандартные или VIP-компьютеры), на какую'
+PASS LLM 'Два VIP на три часа завтра в 19:00' — 1.7s booking/create_booking conf=0.95 ext={'category': 'vip_pc', 'quantity': 2, 'date': '2026-12-03', 'start_time': '19:00', 'duration_minutes': 180} draft='Принято, проверяю возможность брони: 2 VIP-компьютера на завтра с 19:00 до 22:00'
+PASS LLM 'А завтра кто-нибудь будет на смене?' — 2.1s business_question/handoff conf=0.9 ext={'category': None, 'quantity': None, 'date': None, 'start_time': None, 'duration_minutes': None} draft='Информации о графике смен у меня нет, передаю ваш вопрос менеджеру.'
+PASS LLM 'Позовите живого администратора' — 1.7s human_request/handoff conf=0.98 ext={'category': None, 'quantity': None, 'date': None, 'start_time': None, 'duration_minutes': None} draft='Передаю ваш запрос администратору, он свяжется с вами в ближайшее время.'
+PASS LLM 'Сколько стоит час VIP?' — 1.4s business_question/reply conf=0.97 ext={'category': None, 'quantity': None, 'date': None, 'start_time': None, 'duration_minutes': None} draft='Час в VIP-компьютерах стоит 250 ₽. Если хотите забронировать, напишите дату, вре'
+
+13/13 passed
+exit 0
+=== scenario_chat
+===== night
+Traceback (most recent call last):
+  File "/app/backend/tests/scenario_chat.py", line 20, in <module>
+    call("POST", "/simulator/messages", {"session_id": sid, "text": t, "external_id": f"m-{time.time()}"})
+  File "/app/backend/tests/scenario_chat.py", line 9, in call
+    return json.load(urllib.request.urlopen(r))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 216, in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 525, in open
+    response = meth(req, response)
+               ^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 634, in http_response
+    response = self.parent.error(
+               ^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 563, in error
+    return self._call_chain(*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 496, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 643, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 403: Forbidden
+exit 1
+=== scenario_late
+Traceback (most recent call last):
+  File "/app/backend/tests/scenario_late.py", line 13, in <module>
+    rules = call("GET", "/settings/booking_rules")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/tests/scenario_late.py", line 12, in call
+    return json.load(urllib.request.urlopen(r))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 216, in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 525, in open
+    response = meth(req, response)
+               ^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 634, in http_response
+    response = self.parent.error(
+               ^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 563, in error
+    return self._call_chain(*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 496, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 643, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 403: Forbidden
+exit 1
+=== scenario_manual
+Traceback (most recent call last):
+  File "/app/backend/tests/scenario_manual.py", line 16, in <module>
+    s = say("позовите администратора пожалуйста"); cid = s["conversation"]["id"]; print("status:", s["conversation"]["status"])
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/tests/scenario_manual.py", line 15, in say
+    call("POST", "/simulator/messages", {"session_id": sid, "text": t, "external_id": f"m-{time.time()}"}); time.sleep(2); return wait()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/backend/tests/scenario_manual.py", line 8, in call
+    return json.load(urllib.request.urlopen(r))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 216, in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 525, in open
+    response = meth(req, response)
+               ^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 634, in http_response
+    response = self.parent.error(
+               ^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 563, in error
+    return self._call_chain(*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 496, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/urllib/request.py", line 643, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 403: Forbidden
+exit 1

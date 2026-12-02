@@ -1,0 +1,88 @@
+=== test_core_poc
+PASS RAG finds age rules — ['k1', 'k2']
+PASS RAG finds payment — ['k3', 'k2', 'k1']
+PASS availability after 1 of 2
+PASS 6 concurrent requests for last seat -> exactly 1 success — [True, False, False, False, False, False]
+PASS adjacent interval is free (no overlap at boundary)
+PASS alternatives suggested — {'free_now': 0, 'times': ['17:00', '21:00', '21:30'], 'categories': [{'name': 'VIP', 'free': 3}]}
+PASS signature valid
+PASS signature tampered rejected
+PASS LLM 'Хочу забронировать два компьютера на 19:00' — 3.2s booking/ask_clarification conf=0.9 ext={'category': None, 'quantity': 2, 'date': None, 'start_time': '19:00', 'duration_minutes': None, 'customer_name': None, 'customer_phone': None} draft='Уточните, пожалуйста: какую категорию вы выбираете, стандартные или VIP-компьюте'
+PASS LLM 'Два VIP на три часа завтра в 19:00' — 1.8s booking/create_booking conf=0.95 ext={'category': 'vip_pc', 'quantity': 2, 'date': '2026-12-03', 'start_time': '19:00', 'duration_minutes': 180, 'customer_name': None, 'customer_phone': None} draft='Принял запрос: 2 VIP-компьютера на завтра с 19:00 на 3 часа. Проверяю возможност'
+PASS LLM 'А завтра кто-нибудь будет на смене?' — 1.6s business_question/handoff conf=0.9 ext={'category': None, 'quantity': None, 'date': None, 'start_time': None, 'duration_minutes': None, 'customer_name': None, 'customer_phone': None} draft='К сожалению, информации о графике смен у меня нет. Передам ваш вопрос менеджеру,'
+PASS LLM 'Позовите живого администратора' — 1.7s human_request/handoff conf=0.98 ext={'category': None, 'quantity': None, 'date': None, 'start_time': None, 'duration_minutes': None, 'customer_name': None, 'customer_phone': None} draft='Передаю ваш запрос администратору, он свяжется с вами в ближайшее время.'
+PASS LLM 'Сколько стоит час VIP?' — 1.6s business_question/reply conf=0.97 ext={'category': 'vip_pc', 'quantity': None, 'date': None, 'start_time': None, 'duration_minutes': None, 'customer_name': None, 'customer_phone': None} draft='Час в VIP-компьютерах стоит 250 ₽. Если хотите забронировать, напишите дату, вре'
+
+13/13 passed
+exit 0
+=== scenario_chat
+===== night
+> здраствуете работаете?
+< [reply/] Здравствуйте! Меня зовут Алина, я администратор CyberHub (пример). Да, сейчас мы работаем. Клуб открыт ежедневно с 10:00 до 06:00. Могу помочь с бронированием или подсказать цены.
+
+> подскажите цены
+< [reply/] Стандартный компьютер — 150 ₽/час, VIP-компьютер — 250 ₽/час, PlayStation 5 — 400 ₽/час. Закрытые комнаты (цена за всю комнату): Standard Room — 600 ₽/час, VIP Room — 1100 ₽/час. Ночной пакет на стандартном компьютере — 600 ₽ (с 22:00 до 06:00, при оплате до 23:00). Что вас интересует?
+
+> А что выгоднее на ночь
+< [reply/] На ночь выгоднее ночной пакет на стандартном компьютере: 600 ₽ за период с 22:00 до 06:00 при оплате до 23:00. При почасовой оплате те же 8 часов обойдутся в 1200 ₽. Хотите забронировать?
+
+> да
+< [clarify/booking_missing:quantity,date,start_time,duration_minutes] Укажите, пожалуйста, на какую дату и сколько мест нужно забронировать.
+
+> сегодня на 22:00 на
+< [clarify/booking_missing:quantity,duration_minutes] Принято: сегодня с 22:00. Сколько мест нужно и на какой срок: ночной пакет до 06:00 или почасово?
+
+> Хорошо услышал спасибо
+< [clarify/booking_missing:quantity,duration_minutes] Для оформления брони уточните, пожалуйста, количество мест и вариант: ночной пакет до 06:00 или почасовая игра.
+
+> 2 места
+< [clarify/booking_missing:duration_minutes] Два места на стандартных компьютерах с 22:00, поняла. Оформить ночной пакет до 06:00 или почасово — на сколько часов? Также есть VIP-компьютеры по 250 ₽/час, если интересно.
+
+> давайте мы будем играть с 23:00 до 2 ночи в випке 2 места на 22:00
+< [clarify/booking_missing:duration_minutes] Уточните: с 22:00 или с 23:00 до 02:00?
+
+> с 23
+< [booking/booking_created] Готово, бронь оформлена: VIP-компьютеры × 2, 2 декабря с 23:00 до 02:00. Ориентировочная стоимость: 1500 ₽. Ждём вас!
+
+booking: VIP-компьютеры 2 2026-12-02T23:00 2026-12-03T02:00 confirmed
+===== replace
+> забронируй 2 стандартных компа сегодня с 20:00 на 2 часа
+< [clarify/booking_missing:start_time] Здравствуйте! Меня зовут Алина, я администратор CyberHub (пример). Время 20:00 уже прошло, укажите, пожалуйста, во сколько начать сегодня. Также есть VIP-компьютеры (RTX 4080, 240 Гц) по 250 ₽ за час.
+
+> ой давайте лучше в випке, то же время
+< [clarify/booking_missing:start_time] Хорошо, 2 VIP-компьютера на 2 часа. Время 20:00 уже прошло, подскажите, с какого времени начать сегодня?
+
+> спасибо
+< [clarify/booking_missing:start_time] Пожалуйста. Для брони 2 VIP-компьютеров на 2 часа укажите, на какое время сегодня вас записать.
+
+===== fit
+> хочу випку 1 место сегодня с 3 ночи на 5 часов
+< [clarify/booking_hours_fit] Здравствуйте! Меня зовут Алина, я администратор CyberHub (пример). Клуб закрывается в 06:00, поэтому до 08:00 не получится. Могу забронировать VIP-компьютеры × 1 с 03:00 до 06:00 (3 ч) — оформить?
+
+> да давайте
+< [booking/booking_created] Готово, бронь оформлена: VIP-компьютеры × 1, 3 декабря с 03:00 до 06:00. Ориентировочная стоимость: 750 ₽. Ждём вас!
+
+booking: VIP-компьютеры 1 2026-12-03T03:00 2026-12-03T06:00 confirmed
+exit 0
+=== scenario_late
+> забронируй 1 стандартный комп сегодня на 21:00 на 2 часа
+< [booking/booking_created] Здравствуйте! Меня зовут Алина, я администратор CyberHub (пример). Готово, бронь оформлена: Стандартные компьютеры × 1, 2 декабря с 21:00 до 23:00. Ориентировочная стоимость: 300 ₽. Ждём вас!
+
+cron: {'accepted': True}
+last msg: reminder | Напоминаем: сегодня в 21:00 у вас бронь — Стандартные компьютеры × 1 (до 23:00). Если задерживаетесь или планы изменились — просто напишите сюда. 
+
+> опаздываю минут на 10, пробки
+< [reply/late_ok] Хорошо, ждём вас к 21:10! Место (Стандартные компьютеры × 1) держим до 21:15.
+
+> ой, буду только через час
+< [reply/late_shifted] Без проблем: сдвинул начало брони на 22:00, окончание прежнее — 23:00. Ждём вас!
+
+booking: 2026-12-02T22:00 2026-12-02T23:00 2026-12-02T22:00 sent confirmed
+exit 0
+=== scenario_manual
+status: WAITING_HUMAN
+reply: queued
+status: HUMAN_ACTIVE | last: in skipped
+resume: 1
+status: AUTO | AI: ai Час на PlayStation 5 стоит 400 ₽, до 4 игроков. Хотите забронировать?
+exit 0
