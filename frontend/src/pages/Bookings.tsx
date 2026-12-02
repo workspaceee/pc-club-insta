@@ -1,13 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Bell, CalendarClock, CalendarPlus, CalendarX2, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, Flame, Instagram, Pencil, Search, UserRound, Wallet, X } from "lucide-react";
-import { BOOKING_STATUS, Btn, Chip, Empty, Field, Group, Loading, Pane, PaneHead, PillTabs, Sheet, Stat, Stagger, StaggerItem, Switch, confirmDialog } from "@/components/corbel/ui";
+import { Bell, CalendarClock, CalendarDays, CalendarPlus, CalendarX2, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, Flame, Instagram, Pencil, Search, UserRound, Wallet, X } from "lucide-react";
+import { BOOKING_STATUS, Btn, Chip, Empty, Field, Group, Loading, Pane, PaneHead, PillTabs, Sheet, Stat, Stagger, StaggerItem, Switch, TimeField, confirmDialog } from "@/components/corbel/ui";
 import { useMoney } from "@/lib/money";
 import { errText, fmtDateTime, ruDate, todayISO, useApi, useGet, useSend } from "@/lib/api";
 
 const shift = (iso: string, d: number) => { const x = new Date(`${iso}T12:00`); x.setDate(x.getDate() + d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
 const DURS = [60, 120, 180, 300];
+const ruNum = (iso: string) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "—");
+const ruShort = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "short" });
+
+/* Date shown as ДД.ММ.ГГГГ regardless of browser language; the native picker still opens on click. */
+function DateField({ value, onChange, testId, className = "" }: { value: string; onChange: (v: string) => void; testId: string; className?: string }) {
+  return (
+    <label className={`cb-input relative flex cursor-pointer items-center gap-2 ${className}`}>
+      <CalendarDays size={14} className="cb-faint flex-none" />
+      <span className="tabular-nums" data-testid={`${testId}-text`}>{ruNum(value)}</span>
+      <input type="date" lang="ru" value={value} onChange={(e) => e.target.value && onChange(e.target.value)} data-testid={testId}
+        onClick={(e) => { try { (e.currentTarget as any).showPicker?.(); } catch { /* older browsers open on their own */ } }}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label="Дата" />
+    </label>
+  );
+}
 const durLabel = (m: number) => (m % 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${m / 60} ч`);
 const who = (b: any) => { const n = b.customer?.name, u = b.customer?.username; return n && u ? `${n} · @${u}` : n || (u ? `@${u}` : "Без имени"); };
 const INVALIDATE = [["bookings"], ["day-load"], ["dashboard"]];
@@ -98,8 +113,8 @@ function BookingSheet({ booking, onClose, cats, date, clubNow }: { booking: any 
       </Group>
       <Group title="Время">
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Дата"><input className="cb-input" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} data-testid="nb-date" /></Field>
-          <Field label="Начало"><input className="cb-input" type="time" value={f.start_time} onChange={(e) => set({ start_time: e.target.value })} data-testid="nb-time" /></Field>
+          <Field label="Дата"><DateField value={f.date} onChange={(v) => set({ date: v })} testId="nb-date" /></Field>
+          <Field label="Начало"><TimeField value={f.start_time} onChange={(v) => set({ start_time: v })} testId="nb-time" ariaLabel="Время начала" /></Field>
         </div>
         <Field label="Длительность">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -162,6 +177,14 @@ export default function Bookings() {
   const dash = useGet<any>(["dashboard"], "/dashboard", { refetchInterval: 60000 });
   const clubNow: string = dash.data?.now_local || "";
   const nowH = clubNow && clubNow.slice(0, 10) === date ? Number(clubNow.slice(11, 13)) : -1;
+  const clubToday = clubNow ? clubNow.slice(0, 10) : todayISO();
+  // open on the club's own "today" (the browser may be in another time zone)
+  const [synced, setSynced] = useState(false);
+  useEffect(() => { if (clubNow && !synced) { setSynced(true); if (date === todayISO()) setDate(clubNow.slice(0, 10)); } }, [clubNow, synced, date]);
+  const upcomingQ = useGet<any[]>(["bookings", "upcoming"], "/bookings?scope=upcoming&status=pending,confirmed", { refetchInterval: 15000 });
+  const upcoming = (upcomingQ.data || []).filter((b) => b.start_local.slice(0, 10) !== date).slice(0, 6);
+  const nextDay = shift(date, 1);
+  const night = (upcomingQ.data || []).filter((b) => b.start_local.slice(0, 10) === nextDay && Number(b.start_local.slice(11, 13)) < 6);
 
   const remind = async (id: string) => { try { await send.mutateAsync({ url: `/bookings/${id}/remind` }); toast.success("Напоминание отправлено клиенту"); } catch (e) { toast.error(errText(e)); } };
   const change = async (b: any, s: string) => {
@@ -189,13 +212,25 @@ export default function Bookings() {
       <Pane className="flex flex-wrap items-center justify-between gap-2.5 !py-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <Btn size="sm" variant="ghost" onClick={() => setDate(shift(date, -1))} testId="day-prev" title="Предыдущий день"><ChevronLeft size={16} /></Btn>
-          <input type="date" className="cb-input !h-9 !w-auto" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} data-testid="bookings-date" />
+          <DateField value={date} onChange={setDate} testId="bookings-date" className="!h-9 !w-auto min-w-[148px]" />
           <Btn size="sm" variant="ghost" onClick={() => setDate(shift(date, 1))} testId="day-next" title="Следующий день"><ChevronRight size={16} /></Btn>
           <b className="ml-1 text-[14px] capitalize max-sm:hidden">{ruDate(date)}</b>
-          {date !== todayISO() && <Btn size="sm" onClick={() => setDate(todayISO())} testId="day-today">Сегодня</Btn>}
+          {date !== clubToday && <Btn size="sm" onClick={() => setDate(clubToday)} testId="day-today">Сегодня</Btn>}
         </div>
         <Btn variant="ink" onClick={() => setSheet({})} testId="new-booking-btn"><CalendarPlus size={15} />Новая бронь</Btn>
       </Pane>
+
+      {upcoming.length > 0 && (
+        <Pane className="cb-scroll flex items-center gap-2 overflow-x-auto !py-2.5 sm:flex-wrap" testId="bookings-upcoming">
+          <b className="mr-1 flex-none whitespace-nowrap text-[12.5px]">Ближайшие брони:</b>
+          {upcoming.map((b) => (
+            <button key={b.id} type="button" className="cb-quick flex-none whitespace-nowrap" onClick={() => setDate(b.start_local.slice(0, 10))} data-testid={`upcoming-${b.id}`}
+              title="Открыть этот день">
+              <span className="capitalize">{ruShort(b.start_local.slice(0, 10))}</span>&nbsp;· <b>{b.start_local.slice(11)}</b>&nbsp;· {b.category_name} × {b.quantity}{b.customer?.username ? ` · @${b.customer.username}` : ""}
+            </button>
+          ))}
+        </Pane>
+      )}
 
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4" data-testid="bookings-summary">
         <Stat icon={<CalendarClock size={12} />} label="Активных броней" value={counts.active} sub={pending ? `ждут подтверждения: ${pending}` : "все подтверждены"} testId="stat-active" />
@@ -208,7 +243,7 @@ export default function Bookings() {
         <PaneHead icon={<Clock />} title="Загрузка по часам" hint="Пиковая занятость категории внутри часа. Нажмите на строку — покажем брони только этой категории."
           right={<span className="cb-heat-legend cb-faint flex items-center gap-1 text-[11px] font-semibold">0%{[0, 1, 2, 3, 4].map((i) => <i key={i} style={{ background: `var(--cb-heat-${i})` }} />)}100%</span>} />
         {load.isLoading ? <Loading rows={4} /> : (
-          <div className="cb-scroll overflow-x-auto pb-1">
+          <div className="cb-scroll overflow-x-auto p-1">
             <div className="grid min-w-[860px] gap-[3px]" style={{ gridTemplateColumns: "clamp(96px,10vw,150px) repeat(24, minmax(0,1fr))" }}>
               <span />{Array.from({ length: 24 }, (_, h) => <span key={h} className={`text-center text-[10.5px] font-semibold ${h === nowH ? "text-[var(--cb-text)]" : "cb-faint"}`}>{String(h).padStart(2, "0")}</span>)}
               {(load.data || []).map((row) => [
@@ -237,6 +272,12 @@ export default function Bookings() {
           </select>
           {(cat || qs) && <Btn size="sm" variant="ghost" onClick={() => { setCat(""); setQs(""); }} testId="bookings-reset-filters">Сбросить</Btn>}
         </div>
+        {night.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[var(--cb-well)] px-3 py-2 text-[12.5px]" data-testid="bookings-night">
+            <span>После полуночи ({ruShort(nextDay)}): <b>{night.length}</b> {night.length === 1 ? "бронь" : "брони"} — {night.map((b) => `${b.start_local.slice(11)} ${b.category_name}`).join(", ")}</span>
+            <Btn size="sm" onClick={() => setDate(nextDay)} testId="bookings-night-open">Показать</Btn>
+          </div>
+        )}
         {list.isLoading ? <Loading rows={4} /> : !shown.length ? (
           <Empty icon={<CalendarX2 size={19} />} title={all.length ? "Ничего не найдено" : "На этот день броней нет"} hint={all.length ? "Попробуйте другой статус или сбросьте фильтры." : "Брони создаются AI из Direct или вручную."}
             action={all.length ? <Btn size="sm" onClick={() => { setStatus("all"); setCat(""); setQs(""); }}>Показать все</Btn> : <Btn size="sm" variant="ink" onClick={() => setSheet({})}><CalendarPlus size={14} />Новая бронь</Btn>} />

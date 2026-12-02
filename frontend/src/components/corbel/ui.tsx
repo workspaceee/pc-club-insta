@@ -295,3 +295,14 @@ export function SecretField({ label, view, value, onChange, placeholder, testId,
     </Field>
   );
 }
+
+/* 24-hour time picker (HH:MM), independent of the browser's AM/PM locale. */
+const TIME_STEPS = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`);
+export function TimeField({ value, onChange, testId, disabled, className = "", ariaLabel, extra = [] }: { value: string; onChange: (v: string) => void; testId?: string; disabled?: boolean; className?: string; ariaLabel?: string; extra?: string[] }) {
+  const opts = Array.from(new Set([...TIME_STEPS, ...extra, ...(value ? [value] : [])])).sort();
+  return (
+    <select className={`cb-input cb-select tabular-nums ${className}`} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} data-testid={testId} aria-label={ariaLabel}>
+      {opts.map((t) => <option key={t} value={t}>{t}</option>)}
+    </select>
+  );
+}

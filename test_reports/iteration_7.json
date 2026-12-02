@@ -1,0 +1,35 @@
+{
+  "summary": "Frontend-only retest of Bookings date/time fixes (Clerk ticket login, desktop 1920 + mobile 390). All requested checks pass. Date shows ДД.ММ.ГГГГ (02.12.2026); day-prev/next, hidden native input and 'Сегодня' work; 'Ближайшие брони' chip lists the Jack booking and clicking it opens 03.12 with the row; night banner + 'Показать' opens 03.12; heatmap now-column (23) outline fully visible; edit sheet shows 03.12.2026, nb-time select 00:00 (96 options, 24h, no AM/PM) with availability; new-booking sheet 24h; TEST_agent booking created for 12.12.2026 15:00, appeared in list, cancelled via sheet (shows in Отменённые). Settings /settings/booking hours selects are 24h (10:00/06:00, no AM/PM). No console errors on /, /bookings, /settings/booking. Real Jack booking was only opened and closed without saving.",
+  "backend_issues": {},
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Bookings 'Ближайшие брони' chip (mobile 390px)",
+        "issue": "Long chip text wraps inside a pill, the date 'Чт, 3 Дек.' breaks across lines and the layout looks cramped (minor cosmetic)",
+        "selector": "[data-testid^='upcoming-']",
+        "fix_priority": "LOW"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "Clerk ticket login",
+    "Russian date format on /bookings and in sheets",
+    "day-prev/day-next/native date change/day-today",
+    "Default date = club today",
+    "bookings-upcoming chip + click switches date",
+    "bookings-night banner + open button",
+    "Heatmap now-column outline visible",
+    "Edit sheet 03.12.2026 + 24h 00:00 + availability",
+    "New booking 24h options, create + cancel TEST booking",
+    "Settings hours 24h",
+    "No console errors"
+  ],
+  "test_report_links": [],
+  "action_item_for_main_agent": "",
+  "updated_files": [],
+  "success_percentage": "frontend: 100% of requested checks",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

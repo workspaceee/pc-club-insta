@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { AlarmClock, CalendarCog, Clock3, Pencil, Plus, Trash2, Layers, Tag } from "lucide-react";
-import { Btn, Chip, Empty, Field, Loading, Pane, PaneHead, SaveBar, Sheet, Stagger, StaggerItem, Switch, SwitchRow, confirmDialog } from "@/components/corbel/ui";
+import { Btn, Chip, Empty, Field, Loading, Pane, PaneHead, SaveBar, Sheet, Stagger, StaggerItem, Switch, SwitchRow, TimeField, confirmDialog } from "@/components/corbel/ui";
 import { errText, useGet, useSend } from "@/lib/api";
 import { useSettingsForm } from "@/lib/useSettingsForm";
 import { useMoney } from "@/lib/money";
@@ -106,8 +106,8 @@ export function BookingSettingsPage() {
               {!r.open_24_7 && DAYS.map(([d, label]) => (
                 <div key={d} className={`cb-hours-row ${r.working_hours[d].closed ? "opacity-60" : ""}`} data-testid={`hours-${d}`}>
                   <span className="text-[13px] font-semibold">{label}{r.working_hours[d].closed && <span className="cb-faint block text-[11px] font-medium">выходной</span>}</span>
-                  <input className="cb-input !h-9" type="time" disabled={r.working_hours[d].closed} value={r.working_hours[d].open} onChange={(e) => day(d, { open: e.target.value })} aria-label={`${label} открытие`} />
-                  <input className="cb-input !h-9" type="time" disabled={r.working_hours[d].closed} value={r.working_hours[d].close} onChange={(e) => day(d, { close: e.target.value })} aria-label={`${label} закрытие`} />
+                  <TimeField className="!h-9" disabled={r.working_hours[d].closed} value={r.working_hours[d].open} onChange={(v) => day(d, { open: v })} ariaLabel={`${label} открытие`} testId={`hours-${d}-open`} />
+                  <TimeField className="!h-9" disabled={r.working_hours[d].closed} value={r.working_hours[d].close} onChange={(v) => day(d, { close: v })} ariaLabel={`${label} закрытие`} testId={`hours-${d}-close`} />
                   <span className="flex items-center gap-2 text-[12px]"><Switch on={!r.working_hours[d].closed} onChange={(v) => day(d, { closed: !v })} label={`${label} работает`} /></span>
                 </div>
               ))}
