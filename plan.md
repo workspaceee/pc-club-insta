@@ -127,3 +127,4 @@
 - Currency: core/money.py (17 currencies + custom), business.currency_code/position/decimals, GET /api/settings/currencies, Business page section with preview, money formatted everywhere (AI, bookings, tariffs).
 - tests/scenario_brain.py — all brain scenarios passed before the Emergent LLM key budget ran out.
 - Iteration 4: env restored again (Clerk re-provisioned, new keys). Fix: automatic messages are now fully in the client language — services/ai/language.py detects client language on inbound and translates ai/system outbound (templates are Russian) via the same LLM; staff replies untouched. Check: tests/scenario_language.py (en/de/ru pass).
+- Iteration 4b: language switch fix — Cyrillic message always switches dialogue language (short Latin like "ok"/"PS5" does not); Russian target translates model output that drifted into another language; prompt: language of the LAST client message. scenario_language.py incl. switch cases: 11/11.

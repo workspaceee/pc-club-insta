@@ -49,6 +49,8 @@ cases = [
     ("de", ["Hallo, wie viel kostet eine Stunde?"], "latin"),
     ("ru", ["привет", "сколько стоит час вип?"], "ru"),
 ]
+SWITCH = [("hello", "latin"), ("привет", "ru"), ("на руском общайся", "ru"), ("ok", "ru"),
+          ("now please answer in English, how much is VIP?", "latin")]
 for name, msgs, kind in cases:
     sid = f"lang-{name}-{uuid.uuid4().hex[:6]}"
     for t in msgs:
@@ -56,6 +58,12 @@ for name, msgs, kind in cases:
         ok = bool(reply) and ((not CYR.search(reply)) if kind == "latin" else bool(CYR.search(reply)))
         fails += not ok
         print(f"[{'OK' if ok else 'FAIL'}] {name}: {t!r} -> {reply!r}")
+sid = f"lang-switch-{uuid.uuid4().hex[:6]}"
+for t, kind in SWITCH:
+    reply = say(sid, t)
+    ok = bool(reply) and ((not CYR.search(reply)) if kind == "latin" else bool(CYR.search(reply)))
+    fails += not ok
+    print(f"[{'OK' if ok else 'FAIL'}] switch: {t!r} -> {reply!r}")
 # bookings made here are test data; cancel them afterwards in «Брони» if needed
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

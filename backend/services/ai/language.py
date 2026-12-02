@@ -43,7 +43,9 @@ async def remember_client_language(conv: dict, text: str | None) -> None:
     if not lang:
         return
     current = conv.get("client_lang")
-    if current and current != lang and len(WORD.findall(text or "")) < 3:
+    # Cyrillic is never accidental, so it always switches. A short Latin message inside a
+    # Cyrillic dialogue ("ok", "PS5 vip") is usually a product name, not a new language.
+    if current and current != lang and lang == "latin" and current != "latin" and len(WORD.findall(text or "")) < 3:
         return
     upd = {"client_lang": lang}
     if lang != "ru":
@@ -67,7 +69,8 @@ def _target(ai: dict, conv: dict) -> tuple[str, str]:
 
 def _needs_translation(code: str, text: str) -> bool:
     if code == "ru":
-        return False  # templates and the model already answer in Russian
+        # templates are Russian; translate only if the model drifted into another language
+        return not CYR.search(text) and len(WORD.findall(text)) >= 2
     if code == "latin":
         return bool(CYR.search(text))
     return True  # uk / kk / fixed language: let the model check and translate
