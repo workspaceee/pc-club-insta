@@ -60,6 +60,8 @@ async def store_inbound(conv: dict, *, text: str | None, external_id: str | None
                  "last_text": text or "[вложение]", "last_direction": "in"},
         "$inc": {"unread": 1}})
     msg.pop("_id", None)
+    from services.ai import language
+    await language.remember_client_language(conv, text)
     await enqueue("process_conversation", {"conversation_id": conv["id"]}, dedupe_key=f"proc:{msg['id']}")
     return msg
 
@@ -71,6 +73,9 @@ async def queue_outbound(conv: dict, text: str, *, sender: str = "ai", kind: str
         existing = await db.messages.find_one({"dedupe_key": dedupe_key}, {"_id": 0})
         if existing:
             return existing
+    if sender in ("ai", "system"):  # automatic texts follow the client's language; staff replies stay as typed
+        from services.ai import language
+        text = await language.localize(conv, text)
     msg = {"id": new_id(), "conversation_id": conv["id"], "direction": "out", "sender": sender, "kind": kind,
            "text": text, "state": "queued", "processing": "n/a", "meta": meta or {}, "created_at": now_utc()}
     if dedupe_key:

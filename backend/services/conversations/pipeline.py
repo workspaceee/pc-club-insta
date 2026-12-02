@@ -475,7 +475,7 @@ async def _process(conversation_id: str) -> None:
         business = await settings_store.get("business")
         greet = render(templates.get("greeting"), manager_name=ai.get("manager_name", ""),
                        club_name=business.get("club_name") or business.get("business_name") or "клуба")
-        if greet and not text.lower().startswith(("здравствуйте", "добрый", "привет")):
+        if greet and not text.lower().startswith(("здравствуйте", "добрый", "привет", "hello", "hi", "hey", "good ")):
             text = f"{greet} {text}"
     # only count clarifications caused by misunderstanding; rule checks (hours, past, capacity) are not the client's ambiguity
     system_check = (outcome.code or "").startswith(("booking_", "unavailable", "bad_date", "late_"))

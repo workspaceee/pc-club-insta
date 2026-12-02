@@ -126,3 +126,4 @@
 - settings "brain" (toggles + limits), page /settings/brain («Мозг»), new templates group.
 - Currency: core/money.py (17 currencies + custom), business.currency_code/position/decimals, GET /api/settings/currencies, Business page section with preview, money formatted everywhere (AI, bookings, tariffs).
 - tests/scenario_brain.py — all brain scenarios passed before the Emergent LLM key budget ran out.
+- Iteration 4: env restored again (Clerk re-provisioned, new keys). Fix: automatic messages are now fully in the client language — services/ai/language.py detects client language on inbound and translates ai/system outbound (templates are Russian) via the same LLM; staff replies untouched. Check: tests/scenario_language.py (en/de/ru pass).
