@@ -1,4 +1,8 @@
-"""Official Instagram API with Instagram Login (graph.instagram.com).
+"""Official Instagram Messaging API. Two Meta setups are supported:
+  * unified   — "API setup with Unified login" (Facebook Login for Business + config_id),
+                calls go to graph.facebook.com. This is what Meta offers for new apps.
+  * instagram — older "API setup with Instagram login", calls go to graph.instagram.com.
+The host is stored with the token, so every call uses the API that issued it.
 No unofficial libraries, browser automation or cookies."""
 import hashlib
 import hmac
@@ -9,7 +13,10 @@ import httpx
 from core.config import GRAPH_VERSION
 
 IG = f"https://graph.instagram.com/{GRAPH_VERSION}"
+FB = f"https://graph.facebook.com/{GRAPH_VERSION}"
+HOSTS = {"instagram": IG, "facebook": FB}
 SCOPES = "instagram_business_basic,instagram_business_manage_messages"
+UNIFIED_SCOPES = "instagram_basic,instagram_manage_messages"
 MAX_TEXT_BYTES = 1000
 
 
@@ -20,8 +27,12 @@ class InstagramError(Exception):
         self.transient = transient
 
 
+def base(host: str | None) -> str:
+    return HOSTS.get(host or "instagram", IG)
+
+
 def valid_signature(raw: bytes, header: str | None, app_secret: str) -> bool:
-    """X-Hub-Signature-256 = HMAC-SHA256(raw body, Meta App Secret)."""
+    """X-Hub-Signature-256 = HMAC-SHA256(raw body, App Secret)."""
     if not app_secret or not header or not header.startswith("sha256="):
         return False
     supplied = header[7:]
@@ -31,7 +42,12 @@ def valid_signature(raw: bytes, header: str | None, app_secret: str) -> bool:
     return hmac.compare_digest(expected, supplied)
 
 
-def authorize_url(app_id: str, redirect_uri: str, state: str) -> str:
+def authorize_url(app_id: str, redirect_uri: str, state: str, config_id: str = "") -> str:
+    if config_id:  # Unified login (Facebook Login for Business dialog: Instagram or Facebook account)
+        return "https://www.facebook.com/dialog/oauth?" + urlencode({
+            "client_id": app_id, "config_id": config_id, "redirect_uri": redirect_uri,
+            "response_type": "code", "state": state, "prompt": "login",
+        })
     return "https://www.instagram.com/oauth/authorize?" + urlencode({
         "client_id": app_id, "redirect_uri": redirect_uri, "response_type": "code",
         "scope": SCOPES, "state": state,
@@ -42,14 +58,21 @@ def _raise(r: httpx.Response, what: str):
     if r.status_code >= 400:
         try:
             err = r.json().get("error", {})
-            msg = err.get("message") or r.text[:300]
+            msg = (err.get("message") if isinstance(err, dict) else str(err)) or r.text[:300]
         except Exception:
             msg = r.text[:300]
         raise InstagramError(f"{what}: {msg}", r.status_code, transient=r.status_code in (429, 500, 502, 503, 504))
 
 
-async def exchange_code(app_id: str, app_secret: str, redirect_uri: str, code: str) -> dict:
+async def exchange_code(app_id: str, app_secret: str, redirect_uri: str, code: str, unified: bool = False) -> dict:
     async with httpx.AsyncClient(timeout=20) as c:
+        if unified:
+            r = await c.get(f"{FB}/oauth/access_token", params={
+                "client_id": app_id, "client_secret": app_secret, "redirect_uri": redirect_uri, "code": code.rstrip("#_")})
+            _raise(r, "Обмен кода")
+            data = r.json()
+            # Business Integration System User token: does not expire on a 60-day cycle
+            return {"access_token": data["access_token"], "expires_in": data.get("expires_in") or 0, "permissions": ""}
         r = await c.post("https://api.instagram.com/oauth/access_token", data={
             "client_id": app_id, "client_secret": app_secret, "grant_type": "authorization_code",
             "redirect_uri": redirect_uri, "code": code.rstrip("#_")})
@@ -71,35 +94,69 @@ async def refresh_token(token: str) -> dict:
         return r.json()
 
 
-async def me(token: str) -> dict:
+async def resolve_account(token: str) -> dict:
+    """Find which API the token belongs to and the club's Instagram account.
+    Returns {host, ig_user_id, username, token} (token may be swapped for a Page token)."""
+    errors = []
     async with httpx.AsyncClient(timeout=20) as c:
+        # 1) Instagram-login token (graph.instagram.com)
         r = await c.get(f"{IG}/me", params={"fields": "user_id,username,name", "access_token": token})
+        if r.status_code < 400:
+            d = r.json()
+            return {"host": "instagram", "ig_user_id": str(d.get("user_id") or d.get("id")), "username": d.get("username", ""), "token": token}
+        errors.append(r)
+        # 2) Unified login token (Business Integration System User)
+        r = await c.get(f"{FB}/me/assigned_instagram_accounts", params={"fields": "id,username", "access_token": token})
+        if r.status_code < 400 and (r.json().get("data") or []):
+            d = r.json()["data"][0]
+            return {"host": "facebook", "ig_user_id": str(d["id"]), "username": d.get("username", ""), "token": token}
+        errors.append(r)
+        # 3) Facebook-login user token: Instagram account linked to a Facebook Page
+        r = await c.get(f"{FB}/me/accounts", params={"fields": "access_token,instagram_business_account{id,username}", "access_token": token})
+        if r.status_code < 400:
+            for page in r.json().get("data") or []:
+                acc = page.get("instagram_business_account")
+                if acc:
+                    return {"host": "facebook", "ig_user_id": str(acc["id"]), "username": acc.get("username", ""),
+                            "token": page.get("access_token") or token}
+        errors.append(r)
+    first = errors[0]
+    _raise(first, "Профиль")
+    raise InstagramError("Профиль: к токену не привязан ни один Instagram-аккаунт")
+
+
+async def me(token: str, host: str | None = None) -> dict:
+    async with httpx.AsyncClient(timeout=20) as c:
+        if host == "facebook":
+            r = await c.get(f"{FB}/me", params={"fields": "id,name", "access_token": token})
+        else:
+            r = await c.get(f"{IG}/me", params={"fields": "user_id,username,name", "access_token": token})
         _raise(r, "Профиль")
         return r.json()
 
 
-async def subscribe(ig_user_id: str, token: str) -> dict:
+async def subscribe(ig_user_id: str, token: str, host: str | None = None) -> dict:
     async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.post(f"{IG}/{ig_user_id}/subscribed_apps", params={"subscribed_fields": "messages", "access_token": token})
+        r = await c.post(f"{base(host)}/{ig_user_id}/subscribed_apps", params={"subscribed_fields": "messages", "access_token": token})
         _raise(r, "Подписка на вебхук")
         return r.json()
 
 
-async def user_profile(igsid: str, token: str) -> dict:
+async def user_profile(igsid: str, token: str, host: str | None = None) -> dict:
     try:
         async with httpx.AsyncClient(timeout=10) as c:
-            r = await c.get(f"{IG}/{igsid}", params={"fields": "name,username", "access_token": token})
+            r = await c.get(f"{base(host)}/{igsid}", params={"fields": "name,username", "access_token": token})
             return r.json() if r.status_code < 400 else {}
     except httpx.HTTPError:
         return {}
 
 
-async def send_text(ig_user_id: str, token: str, recipient_id: str, text: str) -> dict:
+async def send_text(ig_user_id: str, token: str, recipient_id: str, text: str, host: str | None = None) -> dict:
     if len(text.encode()) > MAX_TEXT_BYTES:
         raise InstagramError("Текст длиннее 1000 байт")
     try:
         async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.post(f"{IG}/{ig_user_id}/messages", headers={"Authorization": f"Bearer {token}"},
+            r = await c.post(f"{base(host)}/{ig_user_id}/messages", headers={"Authorization": f"Bearer {token}"},
                              json={"recipient": {"id": recipient_id}, "message": {"text": text}})
     except httpx.HTTPError as exc:
         raise InstagramError(f"Сеть: {exc}", transient=True) from exc

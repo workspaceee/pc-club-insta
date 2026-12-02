@@ -61,7 +61,7 @@ async def deliver_message(payload: dict):
     for i, part in enumerate(parts):
         if i < len(ext_ids):
             continue  # part already sent on a previous attempt
-        res = await ig.send_text(s["ig_user_id"], token, conv["customer"]["external_id"], part)
+        res = await ig.send_text(s["ig_user_id"], token, conv["customer"]["external_id"], part, s.get("api_host"))
         ext_ids.append(res.get("message_id") or "")
         await db.messages.update_one({"id": msg["id"]}, {"$set": {"external_ids": ext_ids}})
     await db.messages.update_one({"id": msg["id"]}, {"$set": {"state": "sent", "sent_at": now_utc(), "external_id": ext_ids[0] if ext_ids else None}})
@@ -98,7 +98,7 @@ async def refresh_instagram_token():
     s = await settings_store.get("instagram")
     token = decrypt(s.get("access_token_enc"))
     exp = s.get("token_expires_at")
-    if not token or not exp:
+    if not token or not exp or (s.get("api_host") or "instagram") != "instagram":
         return
     if exp.tzinfo is None:
         from datetime import timezone

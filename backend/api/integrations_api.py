@@ -35,7 +35,8 @@ def _ig_view(s: dict, request: Request) -> dict:
     base = base_url(request)
     exp = s.get("token_expires_at")
     return {
-        "app_id": s.get("app_id", ""), "app_secret": secret_view(s.get("app_secret_enc")),
+        "app_id": s.get("app_id", ""), "config_id": s.get("config_id", ""), "api_host": s.get("api_host", ""),
+        "app_secret": secret_view(s.get("app_secret_enc")),
         "verify_token": secret_view(s.get("verify_token_enc")), "access_token": secret_view(s.get("access_token_enc")),
         "ig_user_id": s.get("ig_user_id", ""), "username": s.get("username", ""), "connected": bool(s.get("connected")),
         "enabled": s.get("enabled", True), "subscribed": s.get("subscribed", False), "permissions": s.get("permissions", []),
@@ -43,7 +44,7 @@ def _ig_view(s: dict, request: Request) -> dict:
         "last_webhook_at": clean(s.get("last_webhook_at")), "last_send_at": clean(s.get("last_send_at")),
         "last_error": s.get("last_error", ""), "graph_version": GRAPH_VERSION,
         "webhook_url": f"{base}/api/instagram/webhook", "redirect_uri": f"{base}/api/instagram/oauth/callback",
-        "scopes": ig.SCOPES.split(","),
+        "scopes": (ig.UNIFIED_SCOPES if s.get("config_id") or s.get("api_host") == "facebook" else ig.SCOPES).split(","),
     }
 
 
@@ -55,8 +56,9 @@ async def ig_get(request: Request, _=Depends(admin_only)):
 @router.put("/integrations/instagram")
 async def ig_put(request: Request, body: dict = Body(...), member=Depends(admin_only)):
     upd = {}
-    if "app_id" in body:
-        upd["app_id"] = str(body["app_id"]).strip()
+    for f in ("app_id", "config_id"):
+        if f in body:
+            upd[f] = str(body[f] or "").strip()
     for f in ("app_secret", "verify_token"):
         if isinstance(body.get(f), str) and body[f].strip():
             upd[f"{f}_enc"] = encrypt(body[f].strip())
@@ -71,15 +73,17 @@ async def ig_put(request: Request, body: dict = Body(...), member=Depends(admin_
 
 
 async def _store_token(token: str, expires_in: int | None, permissions, actor: str) -> dict:
-    prof = await ig.me(token)
-    fields = {"access_token_enc": encrypt(token), "ig_user_id": str(prof.get("user_id") or prof.get("id")),
-              "username": prof.get("username", ""), "connected": True, "last_error": "",
-              "token_expires_at": now_utc() + timedelta(seconds=int(expires_in or 5184000))}
+    acc = await ig.resolve_account(token)
+    token, host = acc["token"], acc["host"]
+    # Instagram-login tokens live 60 days and are refreshed; unified/page tokens don't use that cycle
+    exp = now_utc() + timedelta(seconds=int(expires_in or 5184000)) if host == "instagram" else None
+    fields = {"access_token_enc": encrypt(token), "ig_user_id": acc["ig_user_id"], "api_host": host,
+              "username": acc["username"], "connected": True, "last_error": "", "token_expires_at": exp}
     if permissions:
         fields["permissions"] = permissions if isinstance(permissions, list) else str(permissions).split(",")
     await settings_store.set_fields("instagram", fields)
     try:
-        await ig.subscribe(fields["ig_user_id"], token)
+        await ig.subscribe(fields["ig_user_id"], token, host)
         await settings_store.set_fields("instagram", {"subscribed": True})
     except ig.InstagramError as exc:
         await settings_store.set_fields("instagram", {"subscribed": False, "last_error": redact(str(exc))[:300]})
@@ -106,7 +110,7 @@ async def ig_oauth_start(request: Request, member=Depends(admin_only)):
         raise HTTPException(422, "Сначала сохраните App ID и App Secret")
     state = secrets.token_urlsafe(24)
     await db.oauth_states.insert_one({"_id": state, "actor": actor_of(member), "expires_at": now_utc() + timedelta(minutes=10)})
-    return {"url": ig.authorize_url(s["app_id"], _ig_view(s, request)["redirect_uri"], state)}
+    return {"url": ig.authorize_url(s["app_id"], _ig_view(s, request)["redirect_uri"], state, s.get("config_id", ""))}
 
 
 @router.get("/instagram/oauth/callback")
@@ -119,7 +123,8 @@ async def ig_oauth_callback(request: Request, code: str = "", state: str = "", e
         return RedirectResponse(f"{front}?oauth=error&message=invalid_state")
     s = await settings_store.get("instagram")
     try:
-        tok = await ig.exchange_code(s["app_id"], decrypt(s["app_secret_enc"]), _ig_view(s, request)["redirect_uri"], code)
+        tok = await ig.exchange_code(s["app_id"], decrypt(s["app_secret_enc"]), _ig_view(s, request)["redirect_uri"], code,
+                                     unified=bool(s.get("config_id")))
         await _store_token(tok["access_token"], tok.get("expires_in"), tok.get("permissions"), st.get("actor", "oauth"))
     except Exception as exc:
         await settings_store.set_fields("instagram", {"last_error": redact(str(exc))[:300]})
@@ -136,10 +141,11 @@ async def ig_check(request: Request, _=Depends(admin_only)):
     detail = ""
     if token:
         try:
-            prof = await ig.me(token)
+            host = s.get("api_host") or "instagram"
+            prof = await ig.me(token, host)
             checks["token"] = True
-            await settings_store.set_fields("instagram", {"username": prof.get("username", s.get("username")), "connected": True})
-            await ig.subscribe(s["ig_user_id"], token)
+            await settings_store.set_fields("instagram", {"username": prof.get("username") or s.get("username"), "connected": True})
+            await ig.subscribe(s["ig_user_id"], token, host)
             checks["subscribed"] = True
             await settings_store.set_fields("instagram", {"subscribed": True, "last_error": ""})
         except ig.InstagramError as exc:
@@ -152,7 +158,7 @@ async def ig_check(request: Request, _=Depends(admin_only)):
 @router.post("/integrations/instagram/disconnect")
 async def ig_disconnect(request: Request, member=Depends(admin_only)):
     await settings_store.set_fields("instagram", {"access_token_enc": "", "connected": False, "subscribed": False,
-                                                  "ig_user_id": "", "username": "", "token_expires_at": None})
+                                                  "ig_user_id": "", "username": "", "token_expires_at": None, "api_host": ""})
     await audit("integration.instagram.disconnected", "Instagram отключён", actor=actor_of(member), level="warn")
     return _ig_view(await settings_store.get("instagram"), request)
 
@@ -188,6 +194,7 @@ async def ig_webhook(request: Request):
         for entry in payload.get("entry", []):
             if s.get("ig_user_id") and str(entry.get("id")) != str(s["ig_user_id"]):
                 summary["ignored"] += 1
+                summary.setdefault("other_account_ids", []).append(str(entry.get("id")))
                 continue
             for ev in entry.get("messaging", []):
                 await _handle_event(ev, s, summary)
@@ -213,7 +220,7 @@ async def _handle_event(ev: dict, s: dict, summary: dict) -> None:
     if not customer.get("username"):
         token = decrypt(s.get("access_token_enc"))
         if token:
-            prof = await ig.user_profile(customer["external_id"], token)
+            prof = await ig.user_profile(customer["external_id"], token, s.get("api_host"))
             if prof:
                 await db.customers.update_one({"id": customer["id"]}, {"$set": {"username": prof.get("username", ""), "name": prof.get("name", "")}})
                 customer.update({"username": prof.get("username", ""), "name": prof.get("name", "")})
