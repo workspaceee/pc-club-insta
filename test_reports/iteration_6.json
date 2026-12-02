@@ -1,0 +1,21 @@
+{
+  "summary": "Tested Instagram integration fix. Backend (public URL, Clerk session token): check endpoint, webhook verify, bad signature, auth. UI via Clerk sign-in ticket: /settings/instagram render, check button, other pages. Test chat language tested via /api/simulator API (created TEST_lang_* simulator conversation only; no changes to Instagram settings, no signed webhooks).",
+  "backend_issues": {"critical_bugs": [], "flaky_endpoints": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "passed_tests": [
+    "POST /api/integrations/instagram/check -> checks app_id/app_secret/verify_token/token/subscribed/app_webhook all true; 401 without auth",
+    "GET /api/instagram/webhook with correct verify token returns 777; wrong token 403; POST with bad signature 403",
+    "GET /api/integrations/instagram shows @lerisbrouwee, api_host=facebook, config_id set, connected",
+    "UI /settings/instagram renders with no page errors: @lerisbrouwee, 'единый вход', 'бессрочный', fields ig-app-id/ig-app-secret/ig-config-id/ig-verify-token/ig-check-btn present",
+    "Clicking ig-check-btn shows green rows App ID, App Secret, Verify token, Токен доступа, Подписка на сообщения, Вебхук приложения (поле messages)",
+    "'Последние вебхуки' block shows placeholder 'Событий пока не было...' (no crash)",
+    "Simulator: 'hello' -> fully English reply (no Cyrillic); 'привет' -> Russian reply",
+    "Pages /, /conversations, /bookings, /test-chat load without errors"
+  ],
+  "test_report_links": [],
+  "action_item_for_main_agent": "None blocking. Not verified: rendering of real webhook events list in 'Последние вебхуки' (0 events exist and signed payloads were not allowed). Minor: English greeting reads 'My name is imbusha Admin' (persona name from settings). Also UI test chat typing was verified via API (sim endpoints), not via UI typing.",
+  "updated_files": [],
+  "success_percentage": "backend 100%, frontend 100% (of tested)",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

@@ -179,3 +179,21 @@ def split_text(text: str, limit: int = MAX_TEXT_BYTES) -> list[str]:
     if cur:
         parts.append(cur)
     return parts
+
+
+async def ensure_app_webhook(app_id: str, app_secret: str, callback_url: str, verify_token: str) -> dict:
+    """App-level webhook: object=instagram with the `messages` field. Meta delivers nothing without it,
+    even when the account itself is subscribed. Creates/repairs it with the app token."""
+    app_token = f"{app_id}|{app_secret}"
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.get(f"{FB}/{app_id}/subscriptions", params={"access_token": app_token})
+        _raise(r, "Вебхуки приложения")
+        for sub in r.json().get("data") or []:
+            fields = {f.get("name") for f in sub.get("fields") or []}
+            if sub.get("object") == "instagram" and sub.get("active") and "messages" in fields and sub.get("callback_url") == callback_url:
+                return {"ok": True, "fixed": False}
+        r = await c.post(f"{FB}/{app_id}/subscriptions", data={
+            "object": "instagram", "callback_url": callback_url, "fields": "messages",
+            "verify_token": verify_token, "include_values": "true", "access_token": app_token})
+        _raise(r, "Подписка приложения на messages")
+        return {"ok": True, "fixed": True}

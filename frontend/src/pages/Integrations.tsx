@@ -22,6 +22,7 @@ const Mark = ({ ok, label }: { ok: boolean; label: string }) => (
 function evText(e: any): string {
   const m = e?.summary;
   if (!m || typeof m !== "object") return String(m || e?.kind || "событие");
+  if (m.rejected) return `Отклонено: ${m.rejected}`;
   const parts = [m.handled && `сообщений: ${m.handled}`, m.duplicates && `повторов: ${m.duplicates}`, m.echo && `наших: ${m.echo}`,
     m.ignored && `пропущено: ${m.ignored}${m.other_account_ids?.length ? ` (другой аккаунт ${m.other_account_ids[0]})` : ""}`].filter(Boolean);
   return parts.length ? parts.join(" · ") : "событие без сообщений";
@@ -73,7 +74,7 @@ export function InstagramPage() {
             <Btn size="sm" onClick={doCheck} loading={busy === "check"} testId="ig-check-btn">Проверить подключение</Btn>
             {s.connected && <Btn size="sm" variant="ghost" onClick={disconnect} loading={busy === "disc"} testId="ig-disconnect-btn">Отключить</Btn>}
           </div>
-          {check && <ul className="mt-3 grid gap-1.5" data-testid="ig-check-result"><Mark ok={check.checks.app_id} label="App ID" /><Mark ok={check.checks.app_secret} label="App Secret" /><Mark ok={check.checks.verify_token} label="Verify token" /><Mark ok={check.checks.token} label="Токен доступа" /><Mark ok={check.checks.subscribed} label="Подписка на сообщения" />{check.detail && <li className="text-[12px] text-[var(--cb-down)]">{check.detail}</li>}<li className="cb-faint text-[12px]">Получено вебхуков: {check.webhook_events}</li></ul>}
+          {check && <ul className="mt-3 grid gap-1.5" data-testid="ig-check-result"><Mark ok={check.checks.app_id} label="App ID" /><Mark ok={check.checks.app_secret} label="App Secret" /><Mark ok={check.checks.verify_token} label="Verify token" /><Mark ok={check.checks.token} label="Токен доступа" /><Mark ok={check.checks.subscribed} label="Подписка на сообщения" />{check.checks.app_webhook !== undefined && <Mark ok={check.checks.app_webhook} label="Вебхук приложения (поле messages)" />}{check.detail && <li className="text-[12px] text-[var(--cb-down)]">{check.detail}</li>}<li className="cb-faint text-[12px]">Получено вебхуков: {check.webhook_events}</li></ul>}
         </Tile>
         <Pane>
           <PaneHead icon={<KeyRound />} title="1. Приложение Meta" hint="developers.facebook.com → ваше приложение → Сценарии использования → Instagram → Настроить" />

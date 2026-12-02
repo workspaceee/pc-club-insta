@@ -137,8 +137,15 @@ async def ig_check(request: Request, _=Depends(admin_only)):
     s = await settings_store.get("instagram")
     token = decrypt(s.get("access_token_enc"))
     checks = {"app_id": bool(s.get("app_id")), "app_secret": bool(decrypt(s.get("app_secret_enc"))),
-              "verify_token": bool(decrypt(s.get("verify_token_enc"))), "token": False, "subscribed": False}
+              "verify_token": bool(decrypt(s.get("verify_token_enc"))), "token": False, "subscribed": False, "app_webhook": False}
     detail = ""
+    if checks["app_id"] and checks["app_secret"] and checks["verify_token"]:
+        try:
+            res = await ig.ensure_app_webhook(s["app_id"], decrypt(s["app_secret_enc"]), _ig_view(s, request)["webhook_url"],
+                                              decrypt(s["verify_token_enc"]))
+            checks["app_webhook"] = res["ok"]
+        except ig.InstagramError as exc:
+            detail = redact(str(exc))[:300]
     if token:
         try:
             host = s.get("api_host") or "instagram"
@@ -165,7 +172,7 @@ async def ig_disconnect(request: Request, member=Depends(admin_only)):
 
 @router.get("/integrations/instagram/events")
 async def ig_events(_=Depends(admin_only)):
-    return clean(await db.webhook_events.find({"source": "instagram"}, {"_id": 0}).sort("received_at", -1).to_list(25))
+    return clean(await db.webhook_events.find({"source": "instagram"}, {"_id": 0, "raw": 0, "sig": 0}).sort("received_at", -1).to_list(25))
 
 
 @router.get("/instagram/webhook")
@@ -184,6 +191,10 @@ async def ig_webhook(request: Request):
     raw = await request.body()
     s = await settings_store.get("instagram")
     if not ig.valid_signature(raw, request.headers.get("x-hub-signature-256"), decrypt(s.get("app_secret_enc"))):
+        # kept for diagnosis (wrong App Secret is the usual cause); raw body is never returned by the API
+        await db.webhook_events.insert_one({"id": new_id(), "source": "instagram", "received_at": now_utc(), "status": "bad_signature",
+                                            "summary": {"rejected": "подпись не совпала — проверьте «Секрет приложения»"},
+                                            "raw": raw[:4000].decode("utf-8", "replace"), "sig": (request.headers.get("x-hub-signature-256") or "")[:80]})
         raise HTTPException(403, "bad signature")
     try:
         payload = json.loads(raw)
