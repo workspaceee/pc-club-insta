@@ -10,6 +10,7 @@ from api.deps import actor_of, admin_only
 from core.audit import audit
 from core.config import GRAPH_VERSION, PUBLIC_BASE_URL
 from core.db import db
+from services.ai.llm import redact
 from core.security import decrypt, encrypt, secret_view
 from core.utils import clean, new_id, now_utc
 from services import settings_store
@@ -81,7 +82,7 @@ async def _store_token(token: str, expires_in: int | None, permissions, actor: s
         await ig.subscribe(fields["ig_user_id"], token)
         await settings_store.set_fields("instagram", {"subscribed": True})
     except ig.InstagramError as exc:
-        await settings_store.set_fields("instagram", {"subscribed": False, "last_error": str(exc)[:300]})
+        await settings_store.set_fields("instagram", {"subscribed": False, "last_error": redact(str(exc))[:300]})
     await audit("integration.instagram.connected", f"Подключён Instagram @{fields['username']}", actor=actor)
     return fields
 
@@ -121,7 +122,7 @@ async def ig_oauth_callback(request: Request, code: str = "", state: str = "", e
         tok = await ig.exchange_code(s["app_id"], decrypt(s["app_secret_enc"]), _ig_view(s, request)["redirect_uri"], code)
         await _store_token(tok["access_token"], tok.get("expires_in"), tok.get("permissions"), st.get("actor", "oauth"))
     except Exception as exc:
-        await settings_store.set_fields("instagram", {"last_error": str(exc)[:300]})
+        await settings_store.set_fields("instagram", {"last_error": redact(str(exc))[:300]})
         return RedirectResponse(f"{front}?oauth=error&message=exchange_failed")
     return RedirectResponse(f"{front}?oauth=ok")
 
@@ -142,7 +143,7 @@ async def ig_check(request: Request, _=Depends(admin_only)):
             checks["subscribed"] = True
             await settings_store.set_fields("instagram", {"subscribed": True, "last_error": ""})
         except ig.InstagramError as exc:
-            detail = str(exc)[:300]
+            detail = redact(str(exc))[:300]
             await settings_store.set_fields("instagram", {"last_error": detail})
     events = await db.webhook_events.count_documents({"source": "instagram"})
     return {"checks": checks, "detail": detail, "webhook_events": events, "state": _ig_view(await settings_store.get("instagram"), request)}
@@ -291,7 +292,7 @@ async def tg_chats(_=Depends(admin_only)):
     try:
         return await tg.recent_chats(decrypt(s.get("bot_token_enc")))
     except tg.TelegramError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, redact(str(exc)))
 
 
 @router.post("/integrations/telegram/test")
@@ -304,8 +305,8 @@ async def tg_test(member=Depends(admin_only)):
     try:
         await tg.send(decrypt(s.get("bot_token_enc")), s.get("chat_id", ""), text)
     except tg.TelegramError as exc:
-        await settings_store.set_fields("telegram", {"last_error": str(exc)[:300]})
-        return {"ok": False, "error": str(exc)}
+        await settings_store.set_fields("telegram", {"last_error": redact(str(exc))[:300]})
+        return {"ok": False, "error": redact(str(exc))}
     await settings_store.set_fields("telegram", {"last_test_at": now_utc(), "last_error": ""})
     await audit("integration.telegram.test", "Тестовое уведомление Telegram отправлено", actor=actor_of(member))
     return {"ok": True}

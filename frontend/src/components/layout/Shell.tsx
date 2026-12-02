@@ -6,6 +6,7 @@ import { UserButton } from "@clerk/react";
 import { AnimatePresence } from "framer-motion";
 import { CalendarClock, FlaskConical, LayoutGrid, MessageSquare, MoreHorizontal, Moon, Plug, ScrollText, Settings, Sun } from "lucide-react";
 import { ConfirmHost, EXPO, PillTabs, RiseTitle } from "@/components/corbel/ui";
+import { AIHealthBanner } from "@/components/layout/AIHealthBanner";
 import { useGet } from "@/lib/api";
 
 export type Palette = "mono" | "pastel" | "ocean" | "sage";
@@ -154,6 +155,7 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
                 </motion.div>
               )}
             </div>
+            <AIHealthBanner admin={role === "admin"} />
             <motion.div key={`${tab.id}-${sub?.id || ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.36, ease: EXPO }} className="min-w-0" data-testid="page-root">
               {children}
             </motion.div>

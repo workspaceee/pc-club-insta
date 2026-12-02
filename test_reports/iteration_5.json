@@ -1,0 +1,21 @@
+{
+  "summary": "Verified sanitization of AI provider budget errors with budget still exhausted. API: /settings/ai/health, /settings/ai/test, /simulator/{session} (ai_runs trace.error + outcome.reason) all return Russian text without ChatError/litellm/Key=/sk-. UI: Test chat handoff card + Решения AI clean; global ai-health-banner on Обзор/Диалоги/Брони/Тестовый чат/Настройки AI at 1920 and 390 widths (no overflow, buttons reachable); retry toast shows Russian message and banner stays; settings button routes to /settings/ai. All 27 conversations (list+detail via API), 15 dialogs via UI, /audit page and API: no leaks. Regression 'спасибо!' returns 'Пожалуйста!'. No console errors.",
+  "backend_issues": {"critical_bugs": [], "flaky_endpoints": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "passed_tests": [
+    "GET /api/settings/ai/health -> ok:false kind:budget russian message",
+    "POST /api/settings/ai/test -> ok:false kind:budget russian error",
+    "GET /api/simulator/{session} ai_runs trace.error and outcome.reason russian, no key fragments",
+    "Test chat handoff card and AI decisions card clean",
+    "Banner on all pages desktop+mobile, retry toast, settings button",
+    "Old conversations and audit log free of raw error text",
+    "Deterministic reply 'спасибо!' works without model",
+    "No console errors"
+  ],
+  "test_report_links": [],
+  "action_item_for_main_agent": "",
+  "updated_files": [],
+  "success_percentage": "backend 100%, frontend 100%",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

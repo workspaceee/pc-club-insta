@@ -58,9 +58,19 @@ async def test_ai(_=Depends(admin_only)):
     try:
         raw = await llm.complete(ai["llm"], "Отвечай только JSON.", 'Верни ровно {"ok": true}')
     except llm.LLMError as exc:
-        return {"ok": False, "error": str(exc)[:400], "latency_ms": int((time.time() - t0) * 1000)}
+        from services.ai import health
+        await health.record_error(exc.kind, str(exc))
+        return {"ok": False, "error": str(exc), "kind": exc.kind, "latency_ms": int((time.time() - t0) * 1000)}
+    from services.ai import health
+    await health.record_ok()
     return {"ok": "true" in raw.lower(), "sample": raw[:200], "latency_ms": int((time.time() - t0) * 1000),
             "provider": ai["llm"]["provider"], "model": ai["llm"]["model"]}
+
+
+@router.get("/ai/health")
+async def ai_health(_=Depends(staff)):
+    from services.ai import health
+    return await health.get()
 
 
 @router.get("/brain/rulebook")

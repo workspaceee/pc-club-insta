@@ -26,16 +26,20 @@ from services.conversations.common import RU_MONTHS, Outcome, render, ru_date  #
 
 
 async def _call_model(ai: dict, system: str, user: str) -> tuple[AIResult | None, str, str]:
+    from services.ai import health
     raw, err = "", ""
     for _ in range(2):
         try:
             raw = await llm.complete(ai["llm"], system, user)
+            await health.record_ok()
             return parse_result(raw), raw, ""
         except llm.LLMError as exc:
             err = str(exc)
+            log.warning("LLM error (%s): %s", exc.kind, exc.detail or err)
+            await health.record_error(exc.kind, err)
             break
         except Exception as exc:  # malformed JSON -> one more try
-            err = f"Некорректный ответ модели: {exc}"
+            err = f"Некорректный ответ модели: {llm.redact(str(exc))[:200]}"
     return None, raw, err
 
 
@@ -82,7 +86,7 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
                   "error": err})
     if result is None:
         if hand_on.get("api_error", True):
-            return Outcome("handoff", reason=f"Ошибка AI: {err[:160]}", code="ai_error"), trace
+            return Outcome("handoff", reason=f"AI не ответил: {err}", code="ai_error"), trace
         return Outcome("skip", reason=err, code="ai_error"), trace
     trace["result"] = result.model_dump()
     threshold = float(risk.get("confidence_threshold", 0.7))
