@@ -1,5 +1,5 @@
 import subprocess, time, requests, uuid, sys
-U = "https://pc-club-ai--9gcf8edx.preview.emergentagent.com/api"
+U = "https://emergent-deploy-153--2bdsd1sq.preview.emergentagent.com/api"
 T = subprocess.check_output([sys.executable, "tests/clerk_token.py"], cwd="/app/backend").decode().strip()
 H = {"Authorization": "Bearer " + T}
 res = []
