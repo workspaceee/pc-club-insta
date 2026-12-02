@@ -1,8 +1,9 @@
-import { ReactNode, createContext, useContext, useEffect, useState } from "react";
+import { ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { UserButton } from "@clerk/react";
-import { BookOpen, CalendarClock, FlaskConical, LayoutGrid, MessageSquare, Moon, Palette, Plug, ScrollText, Settings, Sun } from "lucide-react";
+import { CalendarClock, FlaskConical, LayoutGrid, MessageSquare, Moon, Plug, ScrollText, Settings, Sun } from "lucide-react";
 import { EXPO, PillTabs, RiseTitle } from "@/components/corbel/ui";
 import { useGet } from "@/lib/api";
 
@@ -48,21 +49,31 @@ export function Logo({ className = "" }: { className?: string }) {
   return <svg viewBox="0 0 24 24" className={className} aria-hidden="true"><path d="M4.5 3.5h15v4.2h-4.6v4.4h-4.4v4.4H6.6v4h-2.1z" fill="currentColor" /></svg>;
 }
 
-const PALETTES: { id: Palette; label: string; sw: string[] }[] = [
-  { id: "mono", label: "Ч/Б", sw: ["#121212", "#ffffff", "#e2e2de", "#d2d2cd"] },
-  { id: "pastel", label: "Пастель", sw: ["#a9d2f1", "#a7e1ca", "#f1e08f", "#f6b4a3"] },
-  { id: "ocean", label: "Океан", sw: ["#9fcbef", "#9fdce0", "#cfe3f5", "#8fc6d6"] },
-  { id: "sage", label: "Шалфей", sw: ["#bfe0c4", "#a9dcc6", "#ece2a8", "#e9c9a7"] },
-];
 
 export default function Shell({ children, role, title }: { children: ReactNode; role: string; title?: string }) {
   const nav = useNavigate();
   const { pathname } = useLocation();
   const [theme, setTheme] = useState(() => localStorage.getItem("cb-theme") || "light");
-  const [palette, setPalette] = useState<Palette>(() => (localStorage.getItem("cb-palette") as Palette) || "mono");
-  const [palOpen, setPalOpen] = useState(false);
+  const palette: Palette = "mono"; // only black & white, light and dark themes
+  const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => { localStorage.setItem("cb-theme", theme); document.documentElement.classList.toggle("dark", theme === "dark"); }, [theme]);
-  useEffect(() => { localStorage.setItem("cb-palette", palette); }, [palette]);
+  // Corbel theme switch: circular wipe from the toggle via the View Transitions API (falls back to an instant swap)
+  const switchTheme = (btn: HTMLElement) => {
+    const next = theme === "dark" ? "light" : "dark";
+    const flip = () => flushSync(() => { if (rootRef.current) rootRef.current.dataset.theme = next; setTheme(next); });
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!doc.startViewTransition || reduce) { flip(); return; }
+    const r = btn.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const end = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    doc.startViewTransition(flip).ready.then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+        { duration: 620, easing: "cubic-bezier(.65,0,.35,1)", pseudoElement: "::view-transition-new(root)" },
+      );
+    }).catch(() => {});
+  };
   const counts = useGet<any>(["conv-counts"], "/conversations?status=WAITING_HUMAN", { refetchInterval: 15000 });
   const waiting = counts.data?.counts?.WAITING_HUMAN || 0;
   const tabs = TABS.filter((t) => !t.admin || role === "admin");
@@ -71,7 +82,7 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
 
   return (
     <ThemeCtx.Provider value={{ theme, palette }}>
-      <div data-theme={theme} data-palette={palette} className="cb relative isolate min-h-[100dvh] w-full min-w-0 overflow-x-clip">
+      <div ref={rootRef} data-theme={theme} data-palette={palette} className="cb relative isolate min-h-[100dvh] w-full min-w-0 overflow-x-clip">
         <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true"><i /><i /><i /></div>
         <div className="relative mx-auto flex w-full max-w-[100rem] flex-col">
           <div className="fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 flex justify-center lg:inset-x-auto lg:bottom-0 lg:left-5 lg:top-0 lg:items-center">
@@ -85,21 +96,9 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
                 </button>
               ))}
               <span className="mx-1 my-2.5 w-px bg-white/15 lg:mx-2.5 lg:my-1 lg:h-px lg:w-auto" aria-hidden="true" />
-              <button type="button" data-testid="theme-toggle" className="cb-dock-btn" aria-label="Тема" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+              <button type="button" data-testid="theme-toggle" className="cb-dock-btn" aria-label="Тема" onClick={(e) => switchTheme(e.currentTarget)}>
                 {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}<span className="cb-tipr">{theme === "dark" ? "Светлая тема" : "Тёмная тема"}</span>
               </button>
-              <button type="button" data-testid="palette-toggle" className="cb-dock-btn max-sm:!hidden" aria-label="Палитра" aria-expanded={palOpen} onClick={() => setPalOpen((o) => !o)}>
-                <Palette size={18} /><span className="cb-tipr">Палитра</span>
-              </button>
-              {palOpen && (
-                <div className="cb-float absolute bottom-[calc(100%+10px)] left-1/2 grid w-[220px] -translate-x-1/2 gap-1 rounded-[20px] p-2 text-[var(--cb-text)] lg:bottom-auto lg:left-[calc(100%+14px)] lg:top-1/2 lg:translate-x-0 lg:-translate-y-1/2">
-                  {PALETTES.map((p) => (
-                    <button key={p.id} type="button" data-testid={`palette-${p.id}`} onClick={() => { setPalette(p.id); setPalOpen(false); }} className={`flex items-center justify-between rounded-[14px] px-3 py-2 text-[13px] font-semibold ${palette === p.id ? "bg-[var(--cb-well)]" : "hover:bg-[var(--cb-well)]"}`}>
-                      {p.label}<span className="flex">{p.sw.map((c) => <i key={c} className="-ml-1 h-4 w-4 rounded-full shadow-[0_0_0_2px_var(--cb-float),inset_0_0_0_1px_rgba(0,0,0,.12)]" style={{ background: c }} />)}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
             </motion.nav>
           </div>
 
@@ -137,7 +136,7 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
 
 export function AuthFrame({ children }: { children: ReactNode }) {
   const theme = localStorage.getItem("cb-theme") || "light";
-  const palette = localStorage.getItem("cb-palette") || "mono";
+  const palette = "mono";
   return (
     <div data-theme={theme} data-palette={palette} className="cb relative isolate grid min-h-[100dvh] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true"><i /><i /><i /></div>

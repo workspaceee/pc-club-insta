@@ -55,6 +55,12 @@ class AIResult(BaseModel):
     handoff_required: bool = False
     handoff_reason: Optional[str] = None
     reply_draft: str = ""
+    existing_booking: Optional[str] = None  # "replace" | "add" — only when the dialog already has an active booking
+
+    @field_validator("existing_booking", mode="before")
+    @classmethod
+    def _existing(cls, v):
+        return v if v in ("replace", "add") else None
 
     @field_validator("confidence", mode="before")
     @classmethod

@@ -95,12 +95,24 @@ def within_hours(start: str, end: str, rules: dict) -> bool:
     return False
 
 
+def fit_in_hours(start: str, rules: dict) -> dict | None:
+    """If `start` is inside an opening interval, return its closing time and the minutes left until close."""
+    d = to_local(start)
+    for date in (d.date(), (d - timedelta(days=1)).date()):
+        iv = hours_for(date.isoformat(), rules)
+        if iv and iv[0] <= start < iv[1]:
+            mins = int((datetime.strptime(iv[1], FMT) - datetime.strptime(start, FMT)).total_seconds() // 60)
+            return {"close": iv[1], "minutes": mins}
+    return None
+
+
 def estimate_total(category_id: str, quantity: int, duration_minutes: int, tariffs: list[dict]) -> float | None:
-    hourly = [t for t in tariffs if t.get("active", True) and t.get("category_id") == category_id and t.get("unit") == "hour"]
-    if not hourly:
-        return None
-    price = min(float(t.get("price") or 0) for t in hourly)
-    return round(price * quantity * duration_minutes / 60, 2)
+    """Cheapest of: hourly rate × hours, or a package of exactly this duration (e.g. night package). Estimate only."""
+    mine = [t for t in tariffs if t.get("active", True) and t.get("category_id") == category_id]
+    options = [float(t.get("price") or 0) * quantity * duration_minutes / 60 for t in mine if t.get("unit") == "hour"]
+    options += [float(t.get("price") or 0) * quantity for t in mine
+                if t.get("unit") == "package" and t.get("duration_minutes") and int(t["duration_minutes"]) == int(duration_minutes)]
+    return round(min(options), 2) if options else None
 
 
 class BookingError(Exception):

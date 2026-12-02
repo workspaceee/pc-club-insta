@@ -86,9 +86,12 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
                           k=int(ai.get("knowledge_top_k", 5)))
     now_local = bk.club_now(rules.get("timezone", "Europe/Moscow"))
     draft = {k: v for k, v in (conv.get("booking_draft") or {}).items() if v is not None}
+    active = await db.reservations.find({"conversation_id": conv["id"], "status": {"$in": list(bk.ACTIVE_STATUSES)},
+                                         "end_local": {"$gt": bk.fmt(now_local)}}, {"_id": 0}).sort("created_at", -1).to_list(10)
     system = prompt.build_system(ai, business, rules)
     user = prompt.build_user(business=business, rules=rules, categories=categories, tariffs=tariffs, knowledge=kb,
-                             history=history, draft=draft, offered=conv.get("offered"), now_local=now_local, new_messages=texts)
+                             history=history, draft=draft, offered=conv.get("offered"), now_local=now_local, new_messages=texts,
+                             active_bookings=active)
     t0 = time.time()
     result, raw, err = await _call_model(ai, system, user)
     trace.update({"model": ai["llm"].get("model"), "provider": ai["llm"].get("provider"), "latency_ms": int((time.time() - t0) * 1000),
@@ -113,7 +116,7 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
         (draft and any(ext.get(f) is not None for f in FIELDS))
     if booking_mode:
         return await _booking(conv, result, draft, ext, categories, tariffs, rules, risk, templates, business,
-                              clar, max_clar, hand_on, dedupe), trace
+                              clar, max_clar, hand_on, dedupe, active), trace
 
     if result.action == "handoff" or result.handoff_required:
         if hand_on.get("unknown", True):
@@ -134,7 +137,7 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
 
 
 async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, templates, business,
-                   clar, max_clar, hand_on, dedupe) -> Outcome:
+                   clar, max_clar, hand_on, dedupe, active=None) -> Outcome:
     cat_ids = {c["id"]: c for c in categories}
     merged = dict(draft)
     for f in FIELDS:
@@ -142,7 +145,16 @@ async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, t
             merged[f] = ext[f]
     if merged.get("category") not in cat_ids:
         merged.pop("category", None)
-    await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": merged}})
+    if result.existing_booking:
+        merged["existing_booking"] = result.existing_booking
+    # Progress (a new or corrected booking field) resets the "unclear after N clarifications" counter:
+    # a client who keeps answering is not ambiguous, they are just giving details piece by piece.
+    progress = any(merged.get(f) is not None and merged.get(f) != draft.get(f) for f in FIELDS)
+    upd = {"booking_draft": merged}
+    if progress:
+        clar = 0
+        upd["clarify_count"] = 0
+    await db.conversations.update_one({"id": conv["id"]}, {"$set": upd})
     missing = [f for f in FIELDS if merged.get(f) in (None, "")]
     if missing:
         if clar >= max_clar and hand_on.get("ambiguous", True):
@@ -179,14 +191,39 @@ async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, t
         state = "подтверждена" if same["status"] == "confirmed" else "ожидает подтверждения администратора"
         return Outcome("reply", text=f"Эта бронь уже оформлена и {state}: {cat['name']} × {qty}, {ru_date(merged['date'])} "
                                      f"с {start[11:16]} до {end[11:16]}. Если нужно что-то изменить — напишите.", code="booking_exists")
+    others = [b for b in (active or []) if b["id"] != (same or {}).get("id")]
+    choice = merged.get("existing_booking")
+    if others and choice not in ("replace", "add"):
+        old_txt = "; ".join(f"{b['category_name']} × {b['quantity']}, {b['start_local'][11:16]}–{b['end_local'][11:16]} ({ru_date(b['start_local'][:10])})" for b in others[:2])
+        return Outcome("clarify", code="booking_existing_choice", text=(
+            f"У вас уже есть бронь: {old_txt}. Новую — {cat['name']} × {qty}, {ru_date(merged['date'])} с {start[11:16]} до {end[11:16]} — "
+            f"оформить вместо неё или дополнительно?"))
+    replaced: list[dict] = []
+    if others and choice == "replace":
+        replaced = others[:1]  # the most recent active booking of this dialog
+        for b in replaced:
+            await db.reservations.update_one({"id": b["id"]}, {"$set": {"status": "cancelled", "updated_at": now_utc(), "cancel_reason": "replaced_by_client"}})
     try:
         booking = await bk.create_reservation(
             category=cat, quantity=qty, start=start, end=end, rules=rules, status=rules.get("default_status", "confirmed"),
             customer={**cust, "customer_id": conv["customer_id"], "channel": conv["channel"]}, conversation_id=conv["id"],
             source="ai", tariffs=tariffs, idempotency_key=f"bk:{dedupe}")
     except LockBusy:
+        await _restore(replaced)
         raise Retry(1.5)
     except bk.BookingError as e:
+        await _restore(replaced)  # new booking failed — the booking the client wanted to replace stays as it was
+        return await _booking_failed(e, conv, cat, qty, start, end, merged, rules, categories, templates)
+    return await _booking_done(booking, conv, cat, qty, start, end, merged, business, templates, replaced)
+
+
+async def _restore(replaced: list[dict]) -> None:
+    for b in replaced:
+        await db.reservations.update_one({"id": b["id"]}, {"$set": {"status": b["status"], "updated_at": now_utc()}, "$unset": {"cancel_reason": ""}})
+
+
+async def _booking_failed(e, conv, cat, qty, start, end, merged, rules, categories, templates) -> Outcome:
+    if True:  # noqa: SIM108 — keeps the original block indentation
         fmt = dict(category=cat["name"], quantity=qty, date=ru_date(merged["date"]), start=start[11:16], end=end[11:16])
         if e.code == "unavailable" or e.code == "capacity":
             alt = await bk.find_alternatives(cat, qty, start, end, rules, categories)
@@ -200,7 +237,19 @@ async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, t
                                                       alternatives="".join(parts), **fmt), code="unavailable")
         reason = e.message.lower()
         if e.code == "hours":
-            reason += f" (часы работы: {prompt.hours_text(rules)})"
+            fit = bk.fit_in_hours(start, rules)
+            if fit and fit["minutes"] >= int(rules.get("min_duration_minutes", 30)):
+                hrs = fit["minutes"] / 60
+                hrs_txt = f"{hrs:g} ч" if hrs != int(hrs) else f"{int(hrs)} ч"
+                merged.pop("duration_minutes", None)
+                await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": merged, "offered": {
+                    "for": fmt, "fit_until_close": {"start_time": start[11:16], "end_time": fit["close"][11:16],
+                                                    "duration_minutes": fit["minutes"]}}}})
+                return Outcome("clarify", code="booking_hours_fit", text=(
+                    f"Клуб закрывается в {fit['close'][11:16]}, поэтому до {end[11:16]} не получится. "
+                    f"Могу забронировать {cat['name']} × {qty} с {start[11:16]} до {fit['close'][11:16]} ({hrs_txt}) — оформить?"))
+            day_h = bk.hours_for(merged["date"], rules)
+            reason += f" (в этот день клуб работает {day_h[0][11:16]}–{day_h[1][11:16]})" if day_h else " (в этот день клуб закрыт)"
             merged.pop("start_time", None)
         elif e.code in ("past", "too_far"):
             merged.pop("date", None)
@@ -209,12 +258,22 @@ async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, t
             merged.pop("duration_minutes", None)
         await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": merged}})
         return Outcome("clarify", text=render(templates.get("booking_invalid"), reason=reason, **fmt), code=f"booking_{e.code}")
+
+
+async def _booking_done(booking, conv, cat, qty, start, end, merged, business, templates, replaced) -> Outcome:
+    cur = business.get("currency") or "₽"
     total_line = f" Ориентировочная стоимость: {booking['estimated_total']:g} {cur}." if booking.get("estimated_total") else ""
     tpl = templates.get("booking_confirmed") if booking["status"] == "confirmed" else templates.get("booking_pending")
     text = render(tpl, category=cat["name"], quantity=qty, date=ru_date(merged["date"]), start=start[11:16],
                   end=end[11:16], total_line=total_line)
+    if replaced:
+        b = replaced[0]
+        text = f"Предыдущую бронь ({b['category_name']} × {b['quantity']}, {b['start_local'][11:16]}–{b['end_local'][11:16]}) отменил. {text}"
     await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": {}, "offered": None, "last_booking_id": booking["id"]}})
     from core.audit import audit
+    for b in replaced:
+        await audit("booking.status", f"Бронь {b['category_name']} {b['start_local'].replace('T', ' ')}: заменена клиентом", actor="ai",
+                    details={"reservation_id": b["id"], "conversation_id": conv["id"]})
     await audit("booking.created", f"Бронь: {cat['name']} × {qty}, {start.replace('T', ' ')}–{end[11:16]}", actor="ai",
                 details={"reservation_id": booking["id"], "conversation_id": conv["id"]})
     return Outcome("booking", text=text, booking=booking, code="booking_created")
@@ -296,7 +355,9 @@ async def _process(conversation_id: str) -> None:
                        club_name=business.get("club_name") or business.get("business_name") or "клуба")
         if greet and not text.lower().startswith(("здравствуйте", "добрый", "привет")):
             text = f"{greet} {text}"
-    inc = {"clarify_count": 1} if outcome.kind in ("clarify", "unavailable") else {}
+    # only count clarifications caused by misunderstanding; rule checks (hours, past, capacity) are not the client's ambiguity
+    system_check = (outcome.code or "").startswith(("booking_", "unavailable", "bad_date"))
+    inc = {"clarify_count": 1} if outcome.kind in ("clarify", "unavailable") and not system_check else {}
     reset = {"clarify_count": 0} if outcome.kind in ("reply", "booking") else {}
     if inc:
         await db.conversations.update_one({"id": conversation_id}, {"$inc": inc})

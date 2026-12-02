@@ -67,7 +67,7 @@ DEFAULTS: dict[str, dict] = {
     "booking_rules": {
         "timezone": "Europe/Moscow",
         "open_24_7": False,
-        "working_hours": {d: {"open": "10:00", "close": "02:00", "closed": False} for d in DAYS},
+        "working_hours": {d: {"open": "10:00", "close": "06:00", "closed": False} for d in DAYS},  # demo: night package 22:00–06:00 fits
         "slot_step_minutes": 30,
         "min_duration_minutes": 60,
         "max_duration_minutes": 720,

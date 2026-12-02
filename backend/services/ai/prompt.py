@@ -16,7 +16,8 @@ SCHEMA = """{
   "customer_agrees": true if the client accepted an offered alternative,
   "handoff_required": bool,
   "handoff_reason": short reason in Russian or null,
-  "reply_draft": "message to the client"
+  "reply_draft": "message to the client",
+  "existing_booking": "replace" | "add" | null  (only if АКТИВНЫЕ БРОНИ is not empty and the client said whether the new booking replaces the old one or is an extra one)
 }"""
 
 
@@ -51,6 +52,21 @@ def build_system(ai: dict, business: dict, rules: dict) -> str:
    «компьютер» без уточнения стандарт/VIP — категория НЕИЗВЕСТНА (null). «3 часа» = 180 минут. «до 22:00» — вычисли длительность.
    Если чего-то не хватает — action="ask_clarification" и в reply_draft спроси одним коротким сообщением только недостающее. Если всё известно — action="create_booking".
    Никогда не пиши, что бронь подтверждена или места есть — это проверяет и сообщает система.
+   ЖИВАЯ РЕЧЬ: клиенты пишут разговорно, с опечатками, без знаков препинания, обрывками и в несколько сообщений. Понимай смысл, а не буквы:
+   «випка», «вип», «випы» = VIP-категория (комп/комнату выбери по контексту); «комп», «пк», «машина» = компьютер; «плойка», «пс5» = PlayStation;
+   «до 2 ночи», «до двух» = 02:00 следующих суток → вычисли duration_minutes от start_time; «пару часов» = 120; «на ночь» = ночной пакет из тарифов;
+   «сегодня в 3 ночи», «ночью в 2», «в час ночи» сказанные днём/вечером = эта ночь, т.е. date = СЛЕДУЮЩАЯ календарная дата, start_time 03:00/02:00/01:00;
+   «вечером в 8» = 20:00; «нас трое», «на троих» = quantity 3; «здраствуете», «скок стоит» и т.п. — обычные опечатки, отвечай по сути.
+   Сообщение-обрывок («сегодня на 22:00 на») — сохрани то, что понятно, и спроси только недостающее.
+   ПРОТИВОРЕЧИЕ (например «с 23:00 до 2 ночи … на 22:00»): НЕ передавай менеджеру. action="ask_clarification", confidence ≥ 0.7,
+   в reply_draft одним коротким вопросом предложи оба варианта: «Уточните: с 22:00 или с 23:00 до 02:00?». В extracted оставь только однозначные поля.
+   Клиент меняет решение («давайте лучше VIP», «нет, на 23:00») — новое значение заменяет старое.
+   «Хорошо», «понял», «спасибо» посреди брони — не повторяй тот же вопрос дословно: коротко подтверди и спроси недостающее другими словами.
+   Если в ПРЕДЛОЖЕННЫХ РАНЕЕ АЛЬТЕРНАТИВАХ есть fit_until_close, а клиент согласился («да», «давайте», «ок») — возьми оттуда start_time и duration_minutes и action="create_booking".
+   Если клиент выбирает одно из предложенных времён/категорий — подставь его и action="create_booking".
+   АКТИВНЫЕ БРОНИ ЭТОГО ДИАЛОГА: если клиент просит другую бронь («давайте лучше…», «перенесите», «поменяйте на VIP») — это, скорее всего, замена:
+   existing_booking="replace". «Ещё одну», «дополнительно», «и ещё» → "add". Если непонятно — оставь null, система сама спросит.
+   Если клиент просто подтверждает уже оформленную бронь («да», «ок», «спасибо») — не создавай её заново: action="reply".
 5. Не используй приветствие в начале reply_draft — его добавляет система.
 6. confidence — насколько ты уверен в понимании запроса и корректности ответа.
 
@@ -60,7 +76,7 @@ def build_system(ai: dict, business: dict, rules: dict) -> str:
 
 def build_user(*, business: dict, rules: dict, categories: list[dict], tariffs: list[dict],
                knowledge: list[dict], history: list[dict], draft: dict, offered: dict | None,
-               now_local: datetime, new_messages: list[str]) -> str:
+               now_local: datetime, new_messages: list[str], active_bookings: list[dict] | None = None) -> str:
     cur = business.get("currency") or "₽"
     profile = {k: business.get(k) for k in ("business_name", "club_name", "description", "address", "phone", "email",
                                             "website", "instagram_handle", "hours_note", "services", "zones", "extra_info") if business.get(k)}
@@ -86,6 +102,7 @@ def build_user(*, business: dict, rules: dict, categories: list[dict], tariffs: 
 
 УЖЕ СОБРАНО ДЛЯ БРОНИ: {json.dumps(draft or {}, ensure_ascii=False)}
 ПРЕДЛОЖЕННЫЕ РАНЕЕ АЛЬТЕРНАТИВЫ: {json.dumps(offered or {}, ensure_ascii=False)}
+АКТИВНЫЕ БРОНИ ЭТОГО ДИАЛОГА: {json.dumps([{"category": b["category_name"], "quantity": b["quantity"], "start": b["start_local"], "end": b["end_local"], "status": b["status"]} for b in (active_bookings or [])], ensure_ascii=False)}
 
 ИСТОРИЯ ДИАЛОГА:
 {hist}
