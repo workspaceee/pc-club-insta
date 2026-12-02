@@ -11,7 +11,9 @@ DEFAULTS: dict[str, dict] = {
     "business": {
         "business_name": "", "club_name": "", "description": "", "address": "", "phone": "",
         "email": "", "website": "", "instagram_handle": "", "hours_note": "",
-        "services": "", "zones": "", "extra_info": "", "currency": "₽", "is_sample": False,
+        "services": "", "zones": "", "extra_info": "", "is_sample": False,
+        # money: ISO code + symbol shown to clients, symbol position and decimals (see core/money.py)
+        "currency_code": "RUB", "currency": "₽", "currency_position": "after", "price_decimals": 0,
     },
     "ai": {
         "manager_name": "Алина",
@@ -39,6 +41,8 @@ DEFAULTS: dict[str, dict] = {
         "greeting": "Здравствуйте! Меня зовут {manager_name}, я администратор {club_name}.",
         "handoff": "По этому вопросу мне нужно уточнить информацию у администратора. Я передам ему ваше сообщение, и сотрудник свяжется с вами.",
         "reminder": "Напоминаем: {date} в {start} у вас бронь — {category} × {quantity} (до {end}). Если задерживаетесь или планы изменились — просто напишите сюда.",
+        "booking_changed": "Мы обновили вашу бронь: {category} × {quantity}, {date} с {start} до {end}. Если что-то не так — напишите сюда.",
+        "booking_cancelled": "Ваша бронь {category} × {quantity} на {date} в {start} отменена. Если это ошибка или хотите выбрать другое время — напишите сюда.",
         "late_ok": "Хорошо, ждём вас к {eta}! Место ({category} × {quantity}) держим до {hold_until}.",
         "late_shifted": "Без проблем: сдвинул начало брони на {start}, окончание прежнее — {end}. Ждём вас!",
         "late_ask": "Поняли вас! На сколько примерно задерживаетесь? Ваша бронь: {category} × {quantity} в {start}.",
@@ -52,6 +56,20 @@ DEFAULTS: dict[str, dict] = {
         "booking_unavailable": "На {date} с {start} до {end} в категории «{category}» свободно мест: {free}.{alternatives} Подойдёт ли вам один из вариантов?",
         "booking_invalid": "К сожалению, так забронировать не получится: {reason}. Давайте подберём другое время.",
         "attachment": "Спасибо! Я могу работать только с текстом — напишите, пожалуйста, ваш вопрос словами.",
+        "thanks": "Пожалуйста! Если появятся вопросы — пишите.",
+        "thanks_booking": "Пожалуйста! Ждём вас {date} в {start}.",
+        "offtopic": "Я помогаю с бронированием и вопросами о нашем клубе. Подсказать цены или свободные места?",
+        "abuse": "Давайте общаться уважительно — тогда я быстрее помогу. Что вас интересует: бронь или вопрос о клубе?",
+        "booking_info": "Ваши брони: {bookings}. Если нужно что-то изменить или отменить — напишите.",
+        "booking_none": "Активных броней на вас не вижу. Хотите забронировать?",
+        "booking_which": "У вас несколько броней: {bookings}. Какую имеете в виду? Напишите номер.",
+        "cancel_ok": "Готово, бронь {category} × {quantity} на {date} в {start} отменена. Будем рады видеть вас в другой раз!",
+        "modify_ok": "Готово, бронь изменена: {category} × {quantity}, {date} с {start} до {end}.{total_line}",
+        "modify_unavailable": "На это время свободно мест: {free}, поэтому изменить не получилось. Ваша бронь остаётся прежней: {category} × {quantity}, {date} с {start} до {end}.{alternatives}",
+        "modify_nothing": "Что именно изменить в брони: время, длительность, количество мест или категорию?",
+        "availability": "{when} свободно: {free}. Забронировать?",
+        "availability_closed": "{when} клуб закрыт. Часы работы: {hours}.",
+        "price_quote": "{category} × {quantity} на {hours} — ориентировочно {total}. Оформить бронь?",
     },
     "risk": {
         "confidence_threshold": 0.7,
@@ -83,6 +101,26 @@ DEFAULTS: dict[str, dict] = {
         "min_lead_minutes": 15,
         "max_days_ahead": 30,
         "default_status": "confirmed",
+    },
+    "brain": {
+        # "Мозг администратора": which situations the AI handles by itself and with which limits
+        "client_cancel": True,              # client may cancel his booking in the chat
+        "cancel_min_minutes_before": 0,     # later than this before the start -> manager decides
+        "client_modify": True,              # client may move / extend / change seats of his booking
+        "modify_min_minutes_before": 0,
+        "answer_booking_info": True,        # "во сколько у меня бронь?"
+        "availability_answers": True,       # "есть свободные VIP сейчас?" — counted by the system
+        "price_quotes": True,               # "сколько будет 3 часа VIP на двоих?" — calculated by tariffs
+        "thanks_replies": True,             # "спасибо", "ок" -> short closing reply, no extra questions
+        "offtopic_reply": True,             # questions not about the club -> polite redirect
+        "abuse_handoff_after": 2,           # rude messages: first a polite boundary, then a manager
+        "repeat_handoff_after": 3,          # the client repeats the same message N times -> manager
+        "side_answers": True,               # answer an extra question asked together with a booking
+        "guard_prices": True,               # never send a price that is not in the tariffs
+        "guard_claims": True,               # never send "бронь подтверждена" unless the system created it
+        "guard_contacts": True,             # never send phones / links that are not in the club profile
+        "guard_loops": True,                # same AI answer twice in a row -> manager
+        "honest_bot": True,                 # "ты бот?" -> honest answer that this is the club assistant
     },
     "instagram": {
         "app_id": "", "app_secret_enc": "", "verify_token_enc": "", "access_token_enc": "",

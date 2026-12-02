@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Check, Copy, ExternalLink, Instagram, Send, X } from "lucide-react";
+import { Bot, Check, Copy, ExternalLink, Instagram, KeyRound, Link2, Send, Webhook, X } from "lucide-react";
 import { Btn, Chip, Field, Loading, Pane, PaneHead, SecretField, SwitchRow, Tile } from "@/components/corbel/ui";
 import { errText, fmtDateTime, useApi, useGet } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
@@ -50,7 +50,7 @@ export function InstagramPage() {
   const disconnect = () => window.confirm("Отключить Instagram? AI перестанет отвечать в Direct.") && run("disc", () => api.post("/integrations/instagram/disconnect"), "Instagram отключён");
   return (
     <div className="grid gap-3" data-testid="instagram-page">
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <Tile tone={s.connected ? "mint" : "coral"} testId="ig-status">
           <div className="mb-3 flex items-center gap-2"><Instagram size={20} /><b className="text-[16px]">Instagram Direct</b></div>
           <p className="text-[21px] font-semibold tracking-[-0.02em]">{s.connected ? `@${s.username}` : "Не подключён"}</p>
@@ -68,7 +68,7 @@ export function InstagramPage() {
           {check && <ul className="mt-3 grid gap-1.5" data-testid="ig-check-result"><Mark ok={check.checks.app_id} label="App ID" /><Mark ok={check.checks.app_secret} label="App Secret" /><Mark ok={check.checks.verify_token} label="Verify token" /><Mark ok={check.checks.token} label="Токен доступа" /><Mark ok={check.checks.subscribed} label="Подписка на сообщения" />{check.detail && <li className="text-[12px] text-[var(--cb-down)]">{check.detail}</li>}<li className="cb-faint text-[12px]">Получено вебхуков: {check.webhook_events}</li></ul>}
         </Tile>
         <Pane>
-          <PaneHead title="1. Приложение Meta" hint="developers.facebook.com → ваше приложение → Instagram → API setup with Instagram login" />
+          <PaneHead icon={<KeyRound />} title="1. Приложение Meta" hint="developers.facebook.com → ваше приложение → Instagram → API setup with Instagram login" />
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Instagram App ID"><input className="cb-input" value={form.app_id} onChange={(e) => setForm({ ...form, app_id: e.target.value })} data-testid="ig-app-id" /></Field>
             <SecretField label="Instagram App Secret" view={s.app_secret} value={form.app_secret} onChange={(v) => setForm({ ...form, app_secret: v })} testId="ig-app-secret" />
@@ -80,9 +80,9 @@ export function InstagramPage() {
             <Btn variant="ink" onClick={save} loading={busy === "save"} testId="ig-save-btn">Сохранить</Btn></div>
         </Pane>
       </div>
-      <div className="grid gap-3 xl:grid-cols-2">
+      <div className="grid items-start gap-3 xl:grid-cols-2">
         <Pane>
-          <PaneHead title="2. Подключить аккаунт" hint="Вход через Instagram для профессионального аккаунта клуба" />
+          <PaneHead icon={<Link2 />} title="2. Подключить аккаунт" hint="Вход через Instagram для профессионального аккаунта клуба" />
           <Btn variant="ink" onClick={oauth} loading={busy === "oauth"} testId="ig-oauth-btn"><ExternalLink size={15} />Войти через Instagram</Btn>
           <p className="cb-faint mt-3 text-[12px]">Запрашиваемые разрешения: {s.scopes.join(", ")}</p>
           <div className="mt-5 grid gap-2 border-t border-[var(--cb-line)] pt-4">
@@ -92,7 +92,7 @@ export function InstagramPage() {
           <div className="mt-4"><SwitchRow title="Принимать сообщения из Instagram" hint="Выключите, чтобы временно игнорировать вебхуки" on={s.enabled} onChange={(v) => run("en", () => api.put("/integrations/instagram", { enabled: v }))} testId="ig-enabled" /></div>
         </Pane>
         <Pane testId="ig-events">
-          <PaneHead title="Последние вебхуки" hint="Сырые события от Meta для диагностики" />
+          <PaneHead icon={<Webhook />} title="Последние вебхуки" hint="Сырые события от Meta для диагностики" />
           {!events.data?.length ? <p className="cb-muted text-[13px]">Событий пока не было. После подключения напишите в Direct клуба с другого аккаунта.</p> : (
             <ul className="grid gap-1.5 text-[12.5px]">{events.data.map((e: any, i: number) => (
               <li key={e.id || i} className="flex items-center justify-between gap-2 rounded-[12px] bg-[var(--cb-surface-2)] px-3 py-2"><span className="truncate">{e.summary || e.kind || "событие"}</span><span className="flex flex-none items-center gap-2">{e.status && <Chip>{e.status}</Chip>}<span className="cb-faint">{fmtDateTime(e.received_at)}</span></span></li>
@@ -124,7 +124,7 @@ export function TelegramPage() {
   const test = async () => { const r = await run("test", () => api.post("/integrations/telegram/test")); if (r) { r.data.ok ? toast.success("Тестовое уведомление отправлено") : toast.error(r.data.error); q.refetch(); } };
   const ready = s.bot_token.set && !!s.chat_id;
   return (
-    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]" data-testid="telegram-page">
+    <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]" data-testid="telegram-page">
       <Tile tone={ready ? "mint" : "coral"} testId="tg-status">
         <div className="mb-3 flex items-center gap-2"><Send size={19} /><b className="text-[16px]">Telegram для менеджера</b></div>
         <p className="text-[21px] font-semibold tracking-[-0.02em]">{ready ? (s.bot_username ? `@${s.bot_username}` : "Подключён") : "Не настроен"}</p>
@@ -137,7 +137,7 @@ export function TelegramPage() {
         </div>
       </Tile>
       <Pane>
-        <PaneHead title="Настройка бота" hint="1) Создайте бота у @BotFather и скопируйте токен. 2) Напишите боту любое сообщение (или добавьте его в группу). 3) Найдите чат ниже." />
+        <PaneHead icon={<Bot />} title="Настройка бота" hint="1) Создайте бота у @BotFather и скопируйте токен. 2) Напишите боту любое сообщение (или добавьте его в группу). 3) Найдите чат ниже." />
         <div className="grid gap-3">
           <SecretField label="Токен бота" view={s.bot_token} value={token} onChange={setToken} testId="tg-token" />
           <Field label="Chat ID менеджера или группы"><div className="flex gap-2"><input className="cb-input" value={chatId} onChange={(e) => setChat(e.target.value)} data-testid="tg-chat-id" /><Btn onClick={find} disabled={!s.bot_token.set} loading={busy === "chats"} testId="tg-find-chats-btn">Найти чаты</Btn></div></Field>

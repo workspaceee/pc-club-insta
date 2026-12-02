@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Copy, RotateCcw, SendHorizontal } from "lucide-react";
+import { BrainCircuit, ClipboardList, Copy, MessagesSquare, RotateCcw, SendHorizontal } from "lucide-react";
 import { Btn, CONV_STATUS, Chip, Pane, PaneHead } from "@/components/corbel/ui";
 import { AIRuns, LinkedBookings, Thread } from "@/components/chat/Thread";
 import { errText, useApi, useGet, useSend } from "@/lib/api";
@@ -32,9 +32,9 @@ export default function TestChat() {
   const reset = () => { const s = newSession(); setSession(s); localStorage.setItem("cb-sim", s); setLastExt(null); };
   const resume = async () => { try { await api.post(`/conversations/${conv.id}/resume`); q.refetch(); toast.success("AI снова ведёт диалог"); } catch (e) { toast.error(errText(e)); } };
   return (
-    <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
+    <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,620px)_minmax(0,1fr)]">
       <Pane className="flex flex-col !p-4" testId="test-chat">
-        <PaneHead title="Переписка как в Direct" hint="Тот же путь, что и из Instagram. Ответ остаётся в панели."
+        <PaneHead icon={<MessagesSquare />} title="Переписка как в Direct" hint="Тот же путь, что и из Instagram. Ответ остаётся в панели."
           right={<>{conv && <Chip tone={CONV_STATUS[conv.status]?.tone} dot testId="sim-status">{CONV_STATUS[conv.status]?.label}</Chip>}<Btn size="sm" onClick={reset} testId="sim-reset-btn"><RotateCcw size={14} />Новый клиент</Btn></>} />
         {conv && conv.status !== "AUTO" && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[16px] bg-[var(--cb-down-soft)] p-3 text-[13px]" data-testid="sim-handoff">
@@ -43,7 +43,7 @@ export default function TestChat() {
           </div>
         )}
         <div className="cb-scroll -mx-1 mb-3 h-[min(46vh,420px)] overflow-y-auto px-1 text-[13.5px]">
-          {q.data?.messages?.length ? <Thread messages={q.data.messages} typing={q.data.processing} /> : <p className="cb-muted py-10 text-center text-[13px]">Напишите сообщение от имени клиента или выберите пример ниже.</p>}
+          {q.data?.messages?.length ? <Thread messages={q.data.messages} typing={q.data.processing} /> : <div className="grid h-full place-items-center"><div className="grid justify-items-center gap-2 text-center"><span className="cb-ico !h-11 !w-11 !rounded-full"><MessagesSquare /></span><b className="text-[14px]">Начните переписку</b><p className="cb-muted max-w-[300px] text-[12.5px]">Напишите сообщение от имени клиента или выберите пример ниже — AI ответит так же, как в Direct.</p></div></div>}
         </div>
         <div className="cb-noscroll -mx-1 mb-2.5 flex gap-1.5 overflow-x-auto px-1">{SAMPLES.map((s) => <button key={s} className="cb-btn cb-btn-sm flex-none !h-8 !px-3 text-[12px]" onClick={() => submit(s)} data-testid="sim-sample">{s}</button>)}</div>
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); submit(text); }}>
@@ -54,9 +54,9 @@ export default function TestChat() {
       </Pane>
       <div className="grid content-start gap-3">
         {q.data?.conversation?.booking_draft && Object.keys(q.data.conversation.booking_draft).length > 0 && (
-          <Pane><PaneHead title="Собрано для брони" /><pre className="cb-code block whitespace-pre-wrap p-3">{JSON.stringify(q.data.conversation.booking_draft, null, 1)}</pre></Pane>
+          <Pane><PaneHead icon={<ClipboardList />} title="Собрано для брони" /><pre className="cb-code block whitespace-pre-wrap p-3">{JSON.stringify(q.data.conversation.booking_draft, null, 1)}</pre></Pane>
         )}
-        <Pane testId="sim-ai-runs"><PaneHead title="Решения AI" hint="Структурированный результат модели и действие backend" /><AIRuns runs={q.data?.ai_runs || []} /></Pane>
+        <Pane testId="sim-ai-runs"><PaneHead icon={<BrainCircuit />} title="Решения AI" hint="Структурированный результат модели и действие backend" /><AIRuns runs={q.data?.ai_runs || []} /></Pane>
       </div>
     </div>
   );

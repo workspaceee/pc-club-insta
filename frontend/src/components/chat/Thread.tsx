@@ -3,7 +3,7 @@ import { Bell, Bot, CalendarCheck, UserRound } from "lucide-react";
 import { BOOKING_STATUS, Chip } from "@/components/corbel/ui";
 import { fmtTime, localDT } from "@/lib/api";
 
-const KIND: Record<string, string> = { reminder: "Напоминание", reply: "Ответ", clarify: "Уточнение", booking: "Бронь", unavailable: "Нет мест", handoff: "Передача", manual: "Вручную" };
+const KIND: Record<string, string> = { reminder: "Напоминание", reply: "Ответ", clarify: "Уточнение", booking: "Бронь", unavailable: "Нет мест", handoff: "Передача", manual: "Вручную", booking_update: "Изменение брони", late_ok: "Опоздание", late_shifted: "Сдвиг брони", late_ask: "Опоздание", greeting: "Приветствие", attachment: "Вложение", invalid: "Бронь невозможна", pending: "Бронь ожидает" };
 const STATE: Record<string, string> = { queued: "в очереди", sending: "отправка…", sent: "отправлено", failed: "не отправлено", cancelled: "отменено" };
 
 export function Thread({ messages, typing }: { messages: any[]; typing?: boolean }) {

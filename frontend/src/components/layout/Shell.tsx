@@ -1,10 +1,11 @@
 import { ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { MotionConfig, motion } from "framer-motion";
 import { UserButton } from "@clerk/react";
-import { CalendarClock, FlaskConical, LayoutGrid, MessageSquare, Moon, Plug, ScrollText, Settings, Sun } from "lucide-react";
-import { EXPO, PillTabs, RiseTitle } from "@/components/corbel/ui";
+import { AnimatePresence } from "framer-motion";
+import { CalendarClock, FlaskConical, LayoutGrid, MessageSquare, MoreHorizontal, Moon, Plug, ScrollText, Settings, Sun } from "lucide-react";
+import { ConfirmHost, EXPO, PillTabs, RiseTitle } from "@/components/corbel/ui";
 import { useGet } from "@/lib/api";
 
 export type Palette = "mono" | "pastel" | "ocean" | "sage";
@@ -20,6 +21,7 @@ export const TABS: Tab[] = [
   { id: "settings", label: "Настройки", path: "/settings/business", icon: Settings, admin: true, subs: [
     { id: "business", label: "Бизнес", path: "/settings/business" },
     { id: "ai", label: "AI-администратор", path: "/settings/ai" },
+    { id: "brain", label: "Мозг", path: "/settings/brain" },
     { id: "knowledge", label: "База знаний", path: "/settings/knowledge" },
     { id: "templates", label: "Ответы и сценарии", path: "/settings/templates" },
     { id: "tariffs", label: "Тарифы и услуги", path: "/settings/tariffs" },
@@ -77,11 +79,15 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
   const counts = useGet<any>(["conv-counts"], "/conversations?status=WAITING_HUMAN", { refetchInterval: 15000 });
   const waiting = counts.data?.counts?.WAITING_HUMAN || 0;
   const tabs = TABS.filter((t) => !t.admin || role === "admin");
+  const [more, setMore] = useState(false);
+  useEffect(() => setMore(false), [pathname]);
+  const extra = tabs.filter((t) => t.id === "integrations" || t.id === "journal");
   const { tab, sub } = locate(pathname);
   const heading = title || sub?.label || tab.label;
 
   return (
     <ThemeCtx.Provider value={{ theme, palette }}>
+      <MotionConfig reducedMotion="user">
       <div ref={rootRef} data-theme={theme} data-palette={palette} className="cb relative isolate min-h-[100dvh] w-full min-w-0 overflow-x-clip">
         <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true"><i /><i /><i /></div>
         <div className="relative mx-auto flex w-full max-w-[100rem] flex-col">
@@ -95,17 +101,39 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
                   <span className="cb-tipr">{t.label}</span>
                 </button>
               ))}
+              {extra.length > 0 && (
+                <button type="button" data-testid="dock-more" className="cb-dock-btn sm:!hidden" aria-label="Ещё" aria-expanded={more}
+                  data-on={extra.some((t) => t.id === tab.id) ? "true" : undefined} onClick={() => setMore(!more)}><MoreHorizontal size={18} /></button>
+              )}
               <span className="mx-1 my-2.5 w-px bg-white/15 lg:mx-2.5 lg:my-1 lg:h-px lg:w-auto" aria-hidden="true" />
               <button type="button" data-testid="theme-toggle" className="cb-dock-btn" aria-label="Тема" onClick={(e) => switchTheme(e.currentTarget)}>
                 {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}<span className="cb-tipr">{theme === "dark" ? "Светлая тема" : "Тёмная тема"}</span>
               </button>
             </motion.nav>
+            <AnimatePresence>
+              {more && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-[64px] z-50 flex justify-center sm:hidden">
+                <motion.div className="cb-float pointer-events-auto w-[min(300px,calc(100vw-24px))] rounded-[20px] p-2" data-testid="dock-more-menu"
+                  initial={{ opacity: 0, y: 8, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 6, transition: { duration: 0.14 } }} transition={{ duration: 0.28, ease: EXPO }}>
+                  {extra.map((t) => (
+                    <div key={t.id} className="p-1">
+                      <p className="cb-eyebrow flex items-center gap-1.5 px-2 pb-1 pt-1"><t.icon size={12} />{t.label}</p>
+                      {t.subs!.map((s2) => (
+                        <button key={s2.id} type="button" onClick={() => nav(s2.path)} data-testid={`more-${s2.id}`}
+                          className={`flex w-full items-center rounded-[12px] px-2.5 py-2 text-left text-[13.5px] font-semibold ${pathname.startsWith(s2.path) ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "hover:bg-[var(--cb-well)]"}`}>{s2.label}</button>
+                      ))}
+                    </div>
+                  ))}
+                </motion.div>
+                </div>
+              )}
+            </AnimatePresence>
           </div>
 
-          <motion.header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 px-4 pb-3 pt-4 sm:px-6 lg:grid-cols-[auto_1fr_auto] lg:gap-5 lg:pb-3 lg:pl-[104px] lg:pr-7 lg:pt-4"
+          <motion.header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 px-3 pb-2.5 pt-3 sm:px-6 lg:grid-cols-[auto_1fr_auto] lg:gap-5 lg:pb-3 lg:pl-[100px] lg:pr-7 lg:pt-4"
             initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EXPO }}>
             <button type="button" onClick={() => nav("/")} data-testid="brand" className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left">
-              <span className="grid h-10 w-10 flex-none place-items-center rounded-[13px] bg-[var(--cb-pill)] text-[var(--cb-on-pill)]"><Logo className="h-5 w-5" /></span>
+              <span className="grid h-9 w-9 flex-none place-items-center rounded-[12px] bg-[var(--cb-pill)] text-[var(--cb-on-pill)]"><Logo className="h-5 w-5" /></span>
               <span className="grid min-w-0 leading-[1.2]"><b className="truncate text-[17px] font-bold tracking-[-0.02em] max-md:text-[15px]">AI-администратор</b><small className="cb-muted whitespace-nowrap text-xs max-xl:hidden">Компьютерный клуб · Instagram Direct</small></span>
             </button>
             <div className="relative order-last col-span-2 min-w-0 lg:order-none lg:col-span-1 lg:justify-self-center">
@@ -113,12 +141,12 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
                 items={tabs.map((t) => ({ id: t.id, label: t.label, count: t.id === "conversations" ? waiting : 0 }))} />
             </div>
             <div className="flex items-center gap-2.5 justify-self-end">
-              <span className="grid h-11 w-11 place-items-center rounded-full bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-rim)]" data-testid="user-menu"><UserButton /></span>
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-rim)]" data-testid="user-menu"><UserButton /></span>
             </div>
           </motion.header>
 
-          <main className="min-w-0 flex-1 px-4 pb-[120px] sm:px-6 lg:pb-10 lg:pl-[104px] lg:pr-7">
-            <div className="mb-4 flex min-h-10 flex-wrap items-center gap-x-[clamp(20px,2.4vw,36px)] gap-y-3 max-md:mb-4">
+          <main className="min-w-0 flex-1 px-3 pb-[112px] sm:px-6 lg:pb-8 lg:pl-[100px] lg:pr-7">
+            <div className="mb-3 flex min-h-10 flex-wrap items-center gap-x-[clamp(16px,2vw,28px)] gap-y-2.5">
               <RiseTitle key={heading} text={heading} />
               {tab.subs && (
                 <motion.div key={`sub-${tab.id}`} className="min-w-0 max-w-full" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.5, ease: EXPO }}>
@@ -126,10 +154,14 @@ export default function Shell({ children, role, title }: { children: ReactNode; 
                 </motion.div>
               )}
             </div>
-            {children}
+            <motion.div key={`${tab.id}-${sub?.id || ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.36, ease: EXPO }} className="min-w-0" data-testid="page-root">
+              {children}
+            </motion.div>
           </main>
         </div>
+        <ConfirmHost />
       </div>
+      </MotionConfig>
     </ThemeCtx.Provider>
   );
 }

@@ -1,4 +1,5 @@
 import React from "react";
+import BrainPage from "@/pages/BrainPage";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Show as ClerkShow, SignIn, SignUp, SignOutButton, useUser } from "@clerk/react";
 import { Toaster } from "sonner";
@@ -51,6 +52,7 @@ function Panel() {
         <Route path="/bookings" element={<Bookings />} />
         <Route path="/settings/business" element={A(<BusinessPage />)} />
         <Route path="/settings/ai" element={A(<AIPage />)} />
+        <Route path="/settings/brain" element={A(<BrainPage />)} />
         <Route path="/settings/knowledge" element={A(<Knowledge />)} />
         <Route path="/settings/templates" element={A(<TemplatesPage />)} />
         <Route path="/settings/tariffs" element={A(<TariffsPage />)} />

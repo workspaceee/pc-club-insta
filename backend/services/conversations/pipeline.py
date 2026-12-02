@@ -9,44 +9,20 @@ import time
 
 from core.db import db
 from core.locks import LockBusy
+from core.money import fmt_money
 from core.utils import new_id, now_utc
 from services import settings_store
-from services.ai import llm, prompt
+from services.ai import brain, llm, prompt
 from services.ai.contract import AIResult, parse_result
 from services.bookings import service as bk
+from services.conversations import manage
 from services.conversations import service as cs
 from services.knowledge import rag
 from tasks.queue import Retry
 
 log = logging.getLogger("pipeline")
 FIELDS = ["category", "quantity", "date", "start_time", "duration_minutes"]
-RU_MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
-
-
-class _SafeDict(dict):
-    def __missing__(self, key):
-        return ""
-
-
-def render(tpl: str, **kw) -> str:
-    return (tpl or "").format_map(_SafeDict(**kw)).strip()
-
-
-def ru_date(d: str) -> str:
-    try:
-        y, m, dd = d.split("-")
-        return f"{int(dd)} {RU_MONTHS[int(m) - 1]}"
-    except Exception:
-        return d
-
-
-class Outcome:
-    def __init__(self, kind: str, text: str = "", reason: str = "", code: str = "", booking: dict | None = None):
-        self.kind, self.text, self.reason, self.code, self.booking = kind, text, reason, code, booking
-
-    def dict(self):
-        return {"kind": self.kind, "text": self.text, "reason": self.reason, "code": self.code,
-                "booking_id": (self.booking or {}).get("id")}
+from services.conversations.common import RU_MONTHS, Outcome, render, ru_date  # noqa: F401  (re-exported)
 
 
 async def _call_model(ai: dict, system: str, user: str) -> tuple[AIResult | None, str, str]:
@@ -69,6 +45,7 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
     rules = await settings_store.get("booking_rules")
     risk = await settings_store.get("risk")
     templates = await settings_store.get("templates")
+    brain_cfg = await settings_store.get("brain")
     hand_on = risk.get("handoff_on", {})
     joined = "\n".join(texts)
     low = joined.lower()
@@ -89,12 +66,17 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
     draft = {k: v for k, v in (conv.get("booking_draft") or {}).items() if v is not None}
     active = await db.reservations.find({"conversation_id": conv["id"], "status": {"$in": list(bk.ACTIVE_STATUSES)},
                                          "end_local": {"$gt": bk.fmt(now_local)}}, {"_id": 0}).sort("created_at", -1).to_list(10)
-    system = prompt.build_system(ai, business, rules)
+    pre = brain.pre_rules(texts, history, conv, active, brain_cfg, templates, render, ru_date)
+    if pre:
+        trace["rule"] = pre.code
+        return pre, trace
+    system = prompt.build_system(ai, business, rules, brain_cfg)
     user = prompt.build_user(business=business, rules=rules, categories=categories, tariffs=tariffs, knowledge=kb,
                              history=history, draft=draft, offered=conv.get("offered"), now_local=now_local, new_messages=texts,
                              active_bookings=active)
     t0 = time.time()
     result, raw, err = await _call_model(ai, system, user)
+    outcome = None
     trace.update({"model": ai["llm"].get("model"), "provider": ai["llm"].get("provider"), "latency_ms": int((time.time() - t0) * 1000),
                   "raw": raw[:4000], "knowledge": [{"item_id": k["item_id"], "title": k["title"], "score": k["score"]} for k in kb],
                   "error": err})
@@ -115,36 +97,93 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
     if result.intent == "late" or result.action == "late_notice":
         return await _late(conv, result, active, rules, templates, tariffs, now_local), trace
 
+    routed = await _route_rules(conv, result, texts, history, draft, active, categories, tariffs, rules, risk, brain_cfg,
+                                business, templates, now_local, hand_on)
+    if routed:
+        return await _with_side(routed, result, tariffs, business, history, brain_cfg), trace
+
     ext = result.extracted.model_dump()
     booking_mode = result.intent == "booking" or result.action in ("check_availability", "create_booking") or \
         (draft and any(ext.get(f) is not None for f in FIELDS))
     if booking_mode:
-        return await _booking(conv, result, draft, ext, categories, tariffs, rules, risk, templates, business,
-                              clar, max_clar, hand_on, dedupe, active), trace
+        out = await _booking(conv, result, draft, ext, categories, tariffs, rules, risk, templates, business,
+                             clar, max_clar, hand_on, dedupe, active)
+        if out.kind == "clarify" and not out.code:  # the model's own clarification text
+            blocked = brain.guard(out.text, tariffs=tariffs, business=business, history=history, brain=brain_cfg)
+            if blocked:
+                return blocked, trace
+        return await _with_side(out, result, tariffs, business, history, brain_cfg), trace
 
     if result.action == "handoff" or result.handoff_required:
         if hand_on.get("unknown", True):
             return Outcome("handoff", reason=result.handoff_reason or "Нет подтверждённой информации", code="unknown"), trace
     if result.confidence < threshold:
         if result.action == "ask_clarification" and clar < max_clar and result.reply_draft:
-            return Outcome("clarify", text=result.reply_draft, code="low_confidence"), trace
+            return _guarded(Outcome("clarify", text=result.reply_draft, code="low_confidence"), tariffs, business, history, brain_cfg), trace
         return Outcome("handoff", reason=f"Низкая уверенность ({result.confidence:.2f} < {threshold:.2f})", code="low_confidence"), trace
     if result.intent == "business_question" and (not result.answer_found or not result.sources) and hand_on.get("unknown", True):
         return Outcome("handoff", reason=result.handoff_reason or "Нет подтверждённого ответа в базе", code="unknown"), trace
     if result.action == "ask_clarification" and result.reply_draft:
         if clar >= max_clar and hand_on.get("ambiguous", True):
             return Outcome("handoff", reason="Запрос остаётся неясным после уточнений", code="ambiguous"), trace
-        return Outcome("clarify", text=result.reply_draft), trace
+        return _guarded(Outcome("clarify", text=result.reply_draft), tariffs, business, history, brain_cfg), trace
     if not result.reply_draft.strip():
         return Outcome("handoff", reason="Модель не сформировала ответ", code="empty"), trace
-    return Outcome("reply", text=result.reply_draft.strip()), trace
+    return _guarded(Outcome("reply", text=result.reply_draft.strip()), tariffs, business, history, brain_cfg), trace
+
+
+def _guarded(out: Outcome, tariffs, business, history, brain_cfg) -> Outcome:
+    return brain.guard(out.text, tariffs=tariffs, business=business, history=history, brain=brain_cfg) or out
+
+
+async def _with_side(out: Outcome, result, tariffs, business, history, brain_cfg) -> Outcome:
+    """A booking/system answer + the model's short answer to an extra question from the same message."""
+    side = (result.side_answer or "").strip()
+    if not side or out.kind == "handoff" or not brain_cfg.get("side_answers", True) or not result.answer_found:
+        return out
+    if brain.guard(side, tariffs=tariffs, business=business, history=[], brain=brain_cfg):
+        return out  # an unverifiable extra answer is simply dropped; the main answer still goes out
+    out.text = f"{out.text} {side}".strip()
+    return out
+
+
+async def _route_rules(conv, result, texts, history, draft, active, categories, tariffs, rules, risk, brain_cfg,
+                       business, templates, now_local, hand_on) -> Outcome | None:
+    """Situations decided by the rules brain, not by the model's text."""
+    act, intent = result.action, result.intent
+    if intent == "abuse":
+        n = int(conv.get("abuse_count", 0)) + 1
+        await db.conversations.update_one({"id": conv["id"]}, {"$set": {"abuse_count": n}})
+        limit = int(brain_cfg.get("abuse_handoff_after", 2) or 0)
+        if limit and n >= limit:
+            return Outcome("handoff", code="abuse", reason=f"Клиент грубит ({n}-й раз) — нужен сотрудник")
+        return Outcome("reply", code="abuse", text=render(templates.get("abuse")))
+    if act == "cancel_booking":
+        return await manage.cancel(conv, result, active, brain_cfg, templates, now_local)
+    if act == "modify_booking":
+        return await manage.modify(conv, result, active, categories, tariffs, rules, risk, brain_cfg, business, templates, now_local)
+    if act == "booking_info" and brain_cfg.get("answer_booking_info", True):
+        return manage.booking_info(active, templates)
+    if act == "availability_info" or (intent == "availability" and act not in ("create_booking", "ask_clarification", "handoff")):
+        out = await manage.availability(conv, result, draft, categories, rules, brain_cfg, templates, now_local)
+        if out:
+            return out
+    if act == "price_quote" or intent == "price":
+        out = manage.price_quote(result, draft, categories, tariffs, business, brain_cfg, templates)
+        if out:
+            return out
+    if (act == "close" or intent == "thanks") and brain_cfg.get("thanks_replies", True) and act != "create_booking":
+        return brain.thanks_outcome(active, templates, render, ru_date)
+    if intent == "offtopic" and brain_cfg.get("offtopic_reply", True):
+        return Outcome("reply", code="offtopic", text=render(templates.get("offtopic")))
+    return None
 
 
 async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, templates, business,
                    clar, max_clar, hand_on, dedupe, active=None) -> Outcome:
     cat_ids = {c["id"]: c for c in categories}
     merged = dict(draft)
-    for f in FIELDS:
+    for f in FIELDS + ["customer_name", "customer_phone"]:
         if ext.get(f) is not None:
             merged[f] = ext[f]
     if merged.get("category") not in cat_ids:
@@ -185,8 +224,11 @@ async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, t
         merged.pop("date", None)
         await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": merged}})
         return Outcome("clarify", text=render(templates.get("clarify_date")), code="bad_date")
-    cust = conv.get("customer") or {}
-    cur = business.get("currency") or "₽"
+    cust = dict(conv.get("customer") or {})
+    if merged.get("customer_name"):
+        cust["name"] = merged["customer_name"]
+    if merged.get("customer_phone"):
+        cust["contact"] = merged["customer_phone"]
     # Idempotency per conversation + slot: a follow-up "да, подтверждаю" must not create a second identical booking
     same = await db.reservations.find_one({"conversation_id": conv["id"], "category_id": cat["id"], "start_local": start,
                                            "end_local": end, "quantity": qty, "status": {"$in": list(bk.ACTIVE_STATUSES)}}, {"_id": 0})
@@ -310,8 +352,7 @@ async def _booking_failed(e, conv, cat, qty, start, end, merged, rules, categori
 
 
 async def _booking_done(booking, conv, cat, qty, start, end, merged, business, templates, replaced) -> Outcome:
-    cur = business.get("currency") or "₽"
-    total_line = f" Ориентировочная стоимость: {booking['estimated_total']:g} {cur}." if booking.get("estimated_total") else ""
+    total_line = f" Ориентировочная стоимость: {fmt_money(booking['estimated_total'], business)}." if booking.get("estimated_total") else ""
     tpl = templates.get("booking_confirmed") if booking["status"] == "confirmed" else templates.get("booking_pending")
     text = render(tpl, category=cat["name"], quantity=qty, date=ru_date(merged["date"]), start=start[11:16],
                   end=end[11:16], total_line=total_line)

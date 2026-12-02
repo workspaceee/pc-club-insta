@@ -1,82 +1,224 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Bell, CalendarPlus, ChevronLeft, ChevronRight, CalendarX2 } from "lucide-react";
-import { BOOKING_STATUS, Btn, Chip, Empty, Field, Loading, Pane, PaneHead, PillTabs, Sheet } from "@/components/corbel/ui";
-import { errText, localDT, ruDate, todayISO, useApi, useGet, useSend } from "@/lib/api";
+import { Bell, CalendarClock, CalendarPlus, CalendarX2, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, Flame, Instagram, Pencil, Search, UserRound, Wallet, X } from "lucide-react";
+import { BOOKING_STATUS, Btn, Chip, Empty, Field, Group, Loading, Pane, PaneHead, PillTabs, Sheet, Stat, Stagger, StaggerItem, Switch, confirmDialog } from "@/components/corbel/ui";
+import { useMoney } from "@/lib/money";
+import { errText, fmtDateTime, ruDate, todayISO, useApi, useGet, useSend } from "@/lib/api";
 
 const shift = (iso: string, d: number) => { const x = new Date(`${iso}T12:00`); x.setDate(x.getDate() + d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+const DURS = [60, 120, 180, 300];
+const durLabel = (m: number) => (m % 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${m / 60} ч`);
+const who = (b: any) => { const n = b.customer?.name, u = b.customer?.username; return n && u ? `${n} · @${u}` : n || (u ? `@${u}` : "Без имени"); };
+const INVALIDATE = [["bookings"], ["day-load"], ["dashboard"]];
 
-function NewBooking({ open, onClose, cats, date }: { open: boolean; onClose: () => void; cats: any[]; date: string }) {
+/* ── create / edit sheet ───────────────────────────────────────── */
+function BookingSheet({ booking, onClose, cats, date, clubNow }: { booking: any | null; onClose: () => void; cats: any[]; date: string; clubNow: string }) {
+  const { fmt: money } = useMoney();
   const api = useApi();
-  const send = useSend([["bookings"], ["day-load"], ["dashboard"]]);
-  const [f, setF] = useState<any>({ category_id: "", quantity: 1, date, start_time: "19:00", duration_minutes: 120, customer_name: "", customer_contact: "", note: "", status: "confirmed" });
+  const nav = useNavigate();
+  const send = useSend(INVALIDATE);
+  const edit = !!booking?.id;
+  const [f, setF] = useState<any>(() => edit ? {
+    category_id: booking.category_id, quantity: booking.quantity, date: booking.start_local.slice(0, 10), start_time: booking.start_local.slice(11, 16),
+    duration_minutes: booking.duration_minutes, customer_name: booking.customer?.name || "", customer_contact: booking.customer?.contact || "",
+    note: booking.note || "", status: booking.status, notify_client: !!booking.conversation_id,
+  } : { category_id: cats[0]?.id || "", quantity: 1, date, start_time: clubNow && clubNow.slice(0, 10) === date && Number(clubNow.slice(11, 13)) >= 18 ? `${String(Math.min(23, Number(clubNow.slice(11, 13)) + 1)).padStart(2, "0")}:00` : "19:00", duration_minutes: 120, customer_name: "", customer_contact: "", note: "", status: "confirmed", notify_client: false });
   const [avail, setAvail] = useState<any>(null);
-  const set = (p: any) => { setF({ ...f, ...p }); setAvail(null); };
+  const set = (p: any) => setF((x: any) => ({ ...x, ...p }));
   const cid = f.category_id || cats[0]?.id;
-  const check = async () => {
-    try { setAvail((await api.get("/bookings/availability", { params: { category_id: cid, date: f.date, start_time: f.start_time, duration_minutes: f.duration_minutes } })).data); } catch (e) { toast.error(errText(e)); }
-  };
+  const allCats = edit && !cats.find((c) => c.id === booking.category_id) ? [{ id: booking.category_id, name: booking.category_name, capacity: booking.quantity }, ...cats] : cats;
+
+  // live availability for the chosen slot (the booking itself is excluded when editing)
+  useEffect(() => {
+    if (!cid || !f.date || !f.start_time || !f.duration_minutes) return;
+    const t = setTimeout(async () => {
+      try {
+        setAvail((await api.get("/bookings/availability", { params: { category_id: cid, date: f.date, start_time: f.start_time, duration_minutes: Number(f.duration_minutes), quantity: Number(f.quantity) || 1, exclude_id: edit ? booking.id : "" } })).data);
+      } catch { setAvail(null); }
+    }, 350);
+    return () => clearTimeout(t);
+  }, [api, cid, f.date, f.start_time, f.duration_minutes, f.quantity, edit, booking?.id]);
+
+  const enough = avail ? avail.free >= Number(f.quantity || 1) : true;
+  const okSlot = enough && avail?.within_hours && !avail?.in_past;
+  const payload = () => ({ ...f, category_id: cid, quantity: Number(f.quantity), duration_minutes: Number(f.duration_minutes) });
   const submit = async () => {
-    try { await send.mutateAsync({ url: "/bookings", data: { ...f, category_id: cid, quantity: Number(f.quantity), duration_minutes: Number(f.duration_minutes) } }); toast.success("Бронь создана"); onClose(); }
-    catch (e: any) { const d = e?.response?.data?.detail; toast.error(errText(e) + (d?.available != null ? ` (свободно: ${d.available})` : "")); }
+    try {
+      if (edit) {
+        const r = await send.mutateAsync({ method: "put", url: `/bookings/${booking.id}`, data: payload() });
+        toast.success(r.changes?.length ? "Бронь обновлена" : "Изменений нет");
+        (r.warnings || []).forEach((w: string) => toast.warning(w));
+        if (r.notified === "sent") toast.info("Клиенту отправлено сообщение об изменении");
+        if (r.notified === "skipped_window") toast.warning("Клиенту не написали: 24-часовое окно Instagram закрыто");
+      } else {
+        const { notify_client, ...body } = payload();
+        await send.mutateAsync({ url: "/bookings", data: body });
+        toast.success("Бронь создана");
+      }
+      onClose();
+    } catch (e: any) { const d = e?.response?.data?.detail; toast.error(errText(e) + (d?.available != null ? ` (свободно: ${d.available})` : "")); }
   };
+  const cancelBooking = async () => {
+    if (!(await confirmDialog({ title: "Отменить бронь?", text: "Места освободятся сразу. Запись останется в списке «Отменённые».", ok: "Отменить бронь", cancel: "Не отменять", danger: true }))) return;
+    try {
+      const r = await send.mutateAsync({ method: "put", url: `/bookings/${booking.id}`, data: { ...payload(), status: "cancelled" } });
+      toast.success("Бронь отменена");
+      if (r.notified === "sent") toast.info("Клиенту отправлено сообщение об отмене");
+      onClose();
+    } catch (e) { toast.error(errText(e)); }
+  };
+
+  const footer = (
+    <>
+      {edit && ["pending", "confirmed"].includes(booking.status) && <Btn size="sm" variant="danger" onClick={cancelBooking} className="mr-auto" testId="booking-edit-cancel-button"><X size={14} />Отменить бронь</Btn>}
+      <Btn size="sm" variant="ghost" onClick={onClose} testId="booking-edit-close">Закрыть</Btn>
+      <Btn size="sm" variant="ink" onClick={submit} loading={send.isPending} testId={edit ? "booking-edit-save-button" : "nb-submit-btn"}>{edit ? "Сохранить" : "Создать бронь"}</Btn>
+    </>
+  );
   return (
-    <Sheet open={open} onClose={onClose} title="Новая бронь" testId="new-booking-sheet">
-      <Field label="Категория"><select className="cb-input cb-select" value={cid} onChange={(e) => set({ category_id: e.target.value })} data-testid="nb-category">{cats.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.capacity} мест</option>)}</select></Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Количество"><input className="cb-input" type="number" min={1} value={f.quantity} onChange={(e) => set({ quantity: e.target.value })} data-testid="nb-quantity" /></Field>
-        <Field label="Дата"><input className="cb-input" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} data-testid="nb-date" /></Field>
-        <Field label="Начало"><input className="cb-input" type="time" value={f.start_time} onChange={(e) => set({ start_time: e.target.value })} data-testid="nb-time" /></Field>
-        <Field label="Длительность, мин"><input className="cb-input" type="number" step={30} min={30} value={f.duration_minutes} onChange={(e) => set({ duration_minutes: e.target.value })} data-testid="nb-duration" /></Field>
-        <Field label="Имя клиента"><input className="cb-input" value={f.customer_name} onChange={(e) => set({ customer_name: e.target.value })} data-testid="nb-name" /></Field>
-        <Field label="Контакт"><input className="cb-input" value={f.customer_contact} onChange={(e) => set({ customer_contact: e.target.value })} /></Field>
-      </div>
-      <Field label="Комментарий"><textarea className="cb-textarea" rows={2} value={f.note} onChange={(e) => set({ note: e.target.value })} /></Field>
-      <Field label="Статус"><select className="cb-input cb-select" value={f.status} onChange={(e) => set({ status: e.target.value })}><option value="confirmed">Подтверждена</option><option value="pending">Ожидает</option></select></Field>
-      {avail && <div className={`rounded-[14px] p-3 text-[13px] ${avail.free >= Number(f.quantity) && avail.within_hours ? "bg-[var(--cb-up-soft)]" : "bg-[var(--cb-down-soft)]"}`} data-testid="nb-availability">
-        Свободно <b>{avail.free}</b> из {avail.capacity} · {localDT(avail.start)}–{avail.end.slice(11)}{!avail.within_hours && " · вне часов работы"}</div>}
-      <div className="flex gap-2"><Btn onClick={check} testId="nb-check-btn">Проверить места</Btn><Btn variant="ink" onClick={submit} loading={send.isPending} testId="nb-submit-btn">Создать бронь</Btn></div>
+    <Sheet open onClose={onClose} title={edit ? "Бронь" : "Новая бронь"} testId={edit ? "edit-booking-sheet" : "new-booking-sheet"} width={500} footer={footer}
+      subtitle={edit ? <>{booking.source === "ai" ? "Создана AI" : "Создана вручную"} · {fmtDateTime(booking.created_at)}</> : "Места проверяются автоматически"}>
+      {edit && (booking.late_eta || booking.reminder_state || booking.conversation_id) && (
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="booking-edit-meta">
+          {booking.late_eta && <Chip tone="warn" dot>Опаздывает · будет {booking.late_eta.slice(11)}</Chip>}
+          {booking.reminder_state === "sent" && <Chip tone="up"><Bell size={11} />Напоминание отправлено</Chip>}
+          {booking.reminder_state === "skipped_window" && <Chip>Напоминание: окно Instagram закрыто</Chip>}
+          {booking.conversation_id && <button type="button" className="cb-quick" onClick={() => nav(`/conversations/${booking.conversation_id}`)} data-testid="booking-open-conversation"><Instagram size={12} className="mr-1" />Открыть диалог</button>}
+        </div>
+      )}
+      <Group title="Место">
+        <Field label="Категория"><select className="cb-input cb-select" value={cid} onChange={(e) => set({ category_id: e.target.value })} data-testid="nb-category">{allCats.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.capacity} мест</option>)}</select></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Количество мест"><input className="cb-input" type="number" min={1} value={f.quantity} onChange={(e) => set({ quantity: e.target.value })} data-testid="nb-quantity" /></Field>
+          <Field label="Статус"><select className="cb-input cb-select" value={f.status} onChange={(e) => set({ status: e.target.value })} data-testid="nb-status">
+            {(edit ? Object.entries(BOOKING_STATUS) : Object.entries(BOOKING_STATUS).filter(([k]) => ["confirmed", "pending"].includes(k))).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </select></Field>
+        </div>
+      </Group>
+      <Group title="Время">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Дата"><input className="cb-input" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} data-testid="nb-date" /></Field>
+          <Field label="Начало"><input className="cb-input" type="time" value={f.start_time} onChange={(e) => set({ start_time: e.target.value })} data-testid="nb-time" /></Field>
+        </div>
+        <Field label="Длительность">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {DURS.map((m) => <button key={m} type="button" className="cb-quick" aria-pressed={Number(f.duration_minutes) === m} onClick={() => set({ duration_minutes: m })} data-testid={`nb-dur-${m}`}>{durLabel(m)}</button>)}
+            <input className="cb-input !h-8 !w-[92px] !rounded-full text-[12.5px]" type="number" step={30} min={15} value={f.duration_minutes} onChange={(e) => set({ duration_minutes: e.target.value })} data-testid="nb-duration" aria-label="Длительность в минутах" />
+            <span className="cb-faint text-[12px]">мин</span>
+          </div>
+        </Field>
+        {avail && (
+          <div className={`flex flex-wrap items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-[12.5px] ${okSlot ? "bg-[var(--cb-up-soft)] text-[var(--cb-up)]" : "bg-[var(--cb-down-soft)] text-[var(--cb-down)]"}`} data-testid="nb-availability">
+            <span className="font-semibold">{enough ? "Места есть" : "Мест не хватает"}: свободно {avail.free} из {avail.capacity} · {avail.start.slice(11)}–{avail.end.slice(11)}{avail.end.slice(0, 10) !== avail.start.slice(0, 10) ? " (+1 день)" : ""}{!avail.within_hours && " · вне часов работы"}{avail.in_past && " · время уже прошло"}</span>
+            {avail.estimated_total != null && <b className="text-[var(--cb-text)]">≈ {money(avail.estimated_total)}</b>}
+          </div>
+        )}
+      </Group>
+      <Group title="Клиент">
+        {edit && booking.customer?.username && <p className="cb-muted flex items-center gap-1.5 text-[12.5px]"><Instagram size={13} />@{booking.customer.username} — клиент из Instagram</p>}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Имя"><input className="cb-input" value={f.customer_name} onChange={(e) => set({ customer_name: e.target.value })} data-testid="nb-name" /></Field>
+          <Field label="Контакт"><input className="cb-input" value={f.customer_contact} placeholder="Телефон или ник" onChange={(e) => set({ customer_contact: e.target.value })} data-testid="nb-contact" /></Field>
+        </div>
+        <Field label="Комментарий"><textarea className="cb-textarea" rows={2} value={f.note} onChange={(e) => set({ note: e.target.value })} data-testid="nb-note" /></Field>
+      </Group>
+      {edit && booking.conversation_id && (
+        <div className="flex items-center justify-between gap-3 rounded-[14px] px-1">
+          <div className="min-w-0"><b className="text-[13px]">Сообщить клиенту об изменении</b><p className="cb-faint text-[12px]">Отправим сообщение в диалог (шаблон «Бронь изменена»)</p></div>
+          <Switch on={f.notify_client} onChange={(v) => set({ notify_client: v })} label="Сообщить клиенту" testId="booking-edit-notify" />
+        </div>
+      )}
     </Sheet>
   );
 }
 
+/* ── page ──────────────────────────────────────────────────────── */
 export default function Bookings() {
   const [date, setDate] = useState(todayISO());
   const [status, setStatus] = useState("active");
-  const [open, setOpen] = useState(false);
+  const [cat, setCat] = useState("");
+  const [qs, setQs] = useState("");
+  const [sheet, setSheet] = useState<any | null>(null);
   const cats = useGet<any[]>(["categories"], "/categories");
-  const st = status === "active" ? "pending,confirmed" : status === "all" ? "" : status;
-  const list = useGet<any[]>(["bookings", date, st], `/bookings?date=${date}&status=${st}`, { refetchInterval: 15000 });
+  const list = useGet<any[]>(["bookings", date], `/bookings?date=${date}`, { refetchInterval: 15000 });
   const load = useGet<any[]>(["day-load", date], `/bookings/day-load?date=${date}`, { refetchInterval: 15000 });
-  const send = useSend([["bookings"], ["day-load"], ["dashboard"]]);
-  const remind = async (id: string) => { try { await send.mutateAsync({ url: `/bookings/${id}/remind` }); toast.success("Напоминание отправлено клиенту"); } catch (e) { toast.error(errText(e)); } };
-  const change = async (id: string, s: string) => { try { await send.mutateAsync({ method: "patch", url: `/bookings/${id}`, data: { status: s } }); toast.success("Статус обновлён"); } catch (e) { toast.error(errText(e)); } };
+  const send = useSend(INVALIDATE);
+  const { fmt: money } = useMoney();
   const active = (cats.data || []).filter((c) => c.active);
+  const all = useMemo(() => list.data || [], [list.data]);
+  const isActive = (b: any) => ["pending", "confirmed"].includes(b.status);
+  const counts = useMemo(() => ({
+    active: all.filter(isActive).length, completed: all.filter((b) => b.status === "completed").length,
+    cancelled: all.filter((b) => b.status === "cancelled").length, all: all.length,
+  }), [all]);
+  const shown = all.filter((b) => (status === "all" ? true : status === "active" ? isActive(b) : b.status === status))
+    .filter((b) => !cat || b.category_id === cat)
+    .filter((b) => !qs || `${who(b)} ${b.customer?.name || ""} ${b.customer?.contact || ""} ${b.note || ""}`.toLowerCase().includes(qs.toLowerCase()));
+  const act = all.filter(isActive);
+  const seats = act.reduce((s, b) => s + b.quantity, 0);
+  const sum = act.reduce((s, b) => s + (b.estimated_total || 0), 0);
+  const pending = all.filter((b) => b.status === "pending").length;
+  const dash = useGet<any>(["dashboard"], "/dashboard", { refetchInterval: 60000 });
+  const clubNow: string = dash.data?.now_local || "";
+  const nowH = clubNow && clubNow.slice(0, 10) === date ? Number(clubNow.slice(11, 13)) : -1;
+
+  const remind = async (id: string) => { try { await send.mutateAsync({ url: `/bookings/${id}/remind` }); toast.success("Напоминание отправлено клиенту"); } catch (e) { toast.error(errText(e)); } };
+  const change = async (b: any, s: string) => {
+    if (s === "cancelled" && !(await confirmDialog({ title: "Отменить бронь?", text: `${b.category_name} × ${b.quantity}, ${b.start_local.slice(11)}–${b.end_local.slice(11)}. Места освободятся сразу.`, ok: "Отменить бронь", cancel: "Не отменять", danger: true }))) return;
+    try { await send.mutateAsync({ method: "patch", url: `/bookings/${b.id}`, data: { status: s } }); toast.success(s === "completed" ? "Бронь завершена" : s === "confirmed" ? "Бронь подтверждена" : "Статус обновлён"); } catch (e) { toast.error(errText(e)); }
+  };
+  const Quick = ({ b }: { b: any }) => (
+    <span className="flex flex-none items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
+      {b.status === "pending" && <Btn size="sm" variant="ghost" onClick={() => change(b, "confirmed")} testId={`booking-confirm-${b.id}`} title="Подтвердить"><Check size={14} /></Btn>}
+      {b.conversation_id && isActive(b) && <Btn size="sm" variant="ghost" onClick={() => remind(b.id)} testId={`booking-remind-${b.id}`} title="Отправить напоминание клиенту"><Bell size={14} /></Btn>}
+      {b.status === "confirmed" && <Btn size="sm" variant="ghost" onClick={() => change(b, "completed")} testId={`booking-complete-${b.id}`} title="Отметить завершённой"><CheckCheck size={14} /></Btn>}
+      <Btn size="sm" variant="ghost" onClick={() => setSheet(b)} testId={`booking-edit-${b.id}`} title="Изменить бронь"><Pencil size={14} /></Btn>
+    </span>
+  );
+  const TimeCell = ({ b }: { b: any }) => (
+    <>
+      <b className="whitespace-nowrap">{b.start_local.slice(11)}–{b.end_local.slice(11)}{b.end_local.slice(0, 10) !== b.start_local.slice(0, 10) && <span className="cb-faint"> +1</span>}</b>
+      {b.late_eta && <span className="block text-[11px] font-semibold text-[var(--cb-warn)]">опаздывает · будет {b.late_eta.slice(11)}</span>}
+      {b.reminder_state === "sent" && <span className="cb-faint block text-[11px] font-medium">напоминание отправлено</span>}
+    </>
+  );
+
   return (
     <div className="grid gap-3" data-testid="bookings-page">
-      <Pane className="flex flex-wrap items-center justify-between gap-3 !py-3.5">
-        <div className="flex items-center gap-2">
-          <Btn size="sm" variant="ghost" onClick={() => setDate(shift(date, -1))} testId="day-prev"><ChevronLeft size={16} /></Btn>
-          <input type="date" className="cb-input !h-10 !w-auto" value={date} onChange={(e) => setDate(e.target.value)} data-testid="bookings-date" />
-          <Btn size="sm" variant="ghost" onClick={() => setDate(shift(date, 1))} testId="day-next"><ChevronRight size={16} /></Btn>
+      <Pane className="flex flex-wrap items-center justify-between gap-2.5 !py-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Btn size="sm" variant="ghost" onClick={() => setDate(shift(date, -1))} testId="day-prev" title="Предыдущий день"><ChevronLeft size={16} /></Btn>
+          <input type="date" className="cb-input !h-9 !w-auto" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} data-testid="bookings-date" />
+          <Btn size="sm" variant="ghost" onClick={() => setDate(shift(date, 1))} testId="day-next" title="Следующий день"><ChevronRight size={16} /></Btn>
           <b className="ml-1 text-[14px] capitalize max-sm:hidden">{ruDate(date)}</b>
-          {date !== todayISO() && <Btn size="sm" onClick={() => setDate(todayISO())}>Сегодня</Btn>}
+          {date !== todayISO() && <Btn size="sm" onClick={() => setDate(todayISO())} testId="day-today">Сегодня</Btn>}
         </div>
-        <Btn variant="ink" onClick={() => setOpen(true)} testId="new-booking-btn"><CalendarPlus size={15} />Новая бронь</Btn>
+        <Btn variant="ink" onClick={() => setSheet({})} testId="new-booking-btn"><CalendarPlus size={15} />Новая бронь</Btn>
       </Pane>
 
-      <Pane testId="day-load">
-        <PaneHead title="Загрузка по часам" hint="Пиковая занятость каждой категории внутри часа" />
-        {load.isLoading ? <Loading /> : (
-          <div className="cb-scroll overflow-x-auto">
-            <div className="grid min-w-[900px] gap-1.5" style={{ gridTemplateColumns: "150px repeat(24, minmax(0,1fr))" }}>
-              <span />{Array.from({ length: 24 }, (_, h) => <span key={h} className="cb-faint text-center text-[10.5px] font-semibold">{String(h).padStart(2, "0")}</span>)}
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4" data-testid="bookings-summary">
+        <Stat icon={<CalendarClock size={12} />} label="Активных броней" value={counts.active} sub={pending ? `ждут подтверждения: ${pending}` : "все подтверждены"} testId="stat-active" />
+        <Stat icon={<UserRound size={12} />} label="Мест занято" value={seats} sub={`в ${new Set(act.map((b) => b.category_id)).size} категориях`} testId="stat-seats" />
+        <Stat icon={<Wallet size={12} />} label="Ожидаемая выручка" value={money(sum)} sub="по тарифам категорий" testId="stat-sum" />
+        <Stat icon={<Flame size={12} />} label="Опоздания" value={act.filter((b) => b.late_eta).length} sub={`напоминаний: ${act.filter((b) => b.reminder_state === "sent").length}`} testId="stat-late" />
+      </div>
+
+      <Pane testId="day-load" delay={0.04}>
+        <PaneHead icon={<Clock />} title="Загрузка по часам" hint="Пиковая занятость категории внутри часа. Нажмите на строку — покажем брони только этой категории."
+          right={<span className="cb-heat-legend cb-faint flex items-center gap-1 text-[11px] font-semibold">0%{[0, 1, 2, 3, 4].map((i) => <i key={i} style={{ background: `var(--cb-heat-${i})` }} />)}100%</span>} />
+        {load.isLoading ? <Loading rows={4} /> : (
+          <div className="cb-scroll overflow-x-auto pb-1">
+            <div className="grid min-w-[860px] gap-[3px]" style={{ gridTemplateColumns: "clamp(96px,10vw,150px) repeat(24, minmax(0,1fr))" }}>
+              <span />{Array.from({ length: 24 }, (_, h) => <span key={h} className={`text-center text-[10.5px] font-semibold ${h === nowH ? "text-[var(--cb-text)]" : "cb-faint"}`}>{String(h).padStart(2, "0")}</span>)}
               {(load.data || []).map((row) => [
-                <span key={row.category_id} className="truncate pr-2 text-[12.5px] font-semibold leading-[26px]">{row.name}</span>,
-                ...row.cells.map((c: any) => {
+                <button key={row.category_id} type="button" onClick={() => setCat(cat === row.category_id ? "" : row.category_id)} data-testid={`heat-row-${row.category_id}`}
+                  className={`truncate rounded-[8px] pr-2 text-left text-[12.5px] font-semibold leading-[24px] transition-colors ${cat === row.category_id ? "bg-[var(--cb-pill)] px-2 text-[var(--cb-on-pill)]" : "hover:text-[var(--cb-text)]"}`}>{row.name}</button>,
+                ...row.cells.map((c: any, h: number) => {
                   const r = row.capacity ? c.used / row.capacity : 0;
-                  return <span key={row.category_id + c.time} title={`${row.name} ${c.time}: ${c.used}/${row.capacity}`} className="cb-heatcell"
-                    style={{ background: c.used ? `color-mix(in oklab, var(--cb-down) ${Math.round(18 + r * 70)}%, var(--cb-well))` : "var(--cb-well)" }} />;
+                  const lvl = !c.used ? 0 : r <= 0.25 ? 1 : r <= 0.5 ? 2 : r < 1 ? 3 : 4;
+                  return <span key={row.category_id + c.time} title={`${row.name}, ${c.time}: занято ${c.used} из ${row.capacity}`} className={`cb-heatcell ${h === nowH ? "is-now" : ""}`}
+                    style={{ background: `var(--cb-heat-${lvl})`, color: lvl >= 3 ? "var(--cb-on-pill)" : "var(--cb-text)" }}>{c.used ? c.used : ""}</span>;
                 }),
               ])}
             </div>
@@ -84,33 +226,52 @@ export default function Bookings() {
         )}
       </Pane>
 
-      <Pane testId="bookings-list">
-        <PaneHead title="Брони на день" right={<PillTabs layoutId="bk-status" variant="glass" label="Статус" value={status} onSelect={setStatus} items={[{ id: "active", label: "Активные" }, { id: "completed", label: "Завершённые" }, { id: "cancelled", label: "Отменённые" }, { id: "all", label: "Все" }]} />} />
-        {list.isLoading ? <Loading /> : !list.data?.length ? <Empty icon={<CalendarX2 size={20} />} title="На этот день броней нет" hint="Брони создаются AI из Direct или вручную." /> : (
-          <div className="cb-scroll overflow-x-auto"><table className="cb-table min-w-[760px] text-[13.5px]">
-            <thead><tr><th>Время</th><th>Категория</th><th>Мест</th><th>Клиент</th><th>Источник</th><th>Сумма</th><th>Статус</th><th /></tr></thead>
-            <tbody>{list.data.map((b) => (
-              <tr key={b.id} data-testid={`booking-row-${b.id}`}>
-                <td className="whitespace-nowrap font-semibold">{b.start_local.slice(11)}–{b.end_local.slice(11)}{b.end_local.slice(0, 10) !== b.start_local.slice(0, 10) && <span className="cb-faint"> +1</span>}
-                  {b.late_eta && <span className="block text-[11px] font-semibold text-[var(--cb-warn)]">опаздывает · будет {b.late_eta.slice(11)}</span>}
-                  {b.reminder_state === "sent" && <span className="cb-faint block text-[11px] font-medium">напоминание отправлено</span>}</td>
-                <td>{b.category_name}</td><td>{b.quantity}</td>
-                <td>{b.customer?.username ? `@${b.customer.username}` : b.customer?.name || "—"}</td>
-                <td><Chip>{b.source === "ai" ? "AI" : b.source === "manual" ? "Вручную" : b.source}</Chip></td>
-                <td>{b.total != null ? b.total.toLocaleString("ru-RU") : "—"}</td>
-                <td><Chip tone={BOOKING_STATUS[b.status]?.tone}>{BOOKING_STATUS[b.status]?.label}</Chip></td>
-                <td className="whitespace-nowrap text-right">
-                  {b.conversation_id && ["pending", "confirmed"].includes(b.status) && <Btn size="sm" variant="ghost" onClick={() => remind(b.id)} testId={`booking-remind-${b.id}`} title="Отправить напоминание клиенту"><Bell size={14} /></Btn>}
-                  <select aria-label="Изменить статус" className="cb-input cb-select !h-9 !w-[150px] text-[12.5px]" value={b.status} onChange={(e) => change(b.id, e.target.value)} data-testid={`booking-status-${b.id}`}>
-                    {Object.entries(BOOKING_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-                  </select>
-                </td>
-              </tr>
-            ))}</tbody>
-          </table></div>
+      <Pane testId="bookings-list" delay={0.08}>
+        <PaneHead icon={<CalendarClock />} title="Брони на день" hint="Нажмите на бронь, чтобы изменить время, места, клиента или статус"
+          right={<PillTabs layoutId="bk-status" variant="glass" label="Статус" value={status} onSelect={setStatus}
+            items={[{ id: "active", label: "Активные", count: counts.active }, { id: "completed", label: "Завершённые", count: counts.completed }, { id: "cancelled", label: "Отменённые", count: counts.cancelled }, { id: "all", label: "Все" }]} />} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <label className="relative min-w-[180px] flex-1 sm:max-w-[280px]"><Search size={14} className="cb-faint pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" /><input className="cb-input !h-9 !pl-8 text-[13px]" placeholder="Клиент, контакт, комментарий" value={qs} onChange={(e) => setQs(e.target.value)} data-testid="bookings-search" /></label>
+          <select className="cb-input cb-select !h-9 !w-auto text-[13px]" value={cat} onChange={(e) => setCat(e.target.value)} data-testid="bookings-category-filter" aria-label="Категория">
+            <option value="">Все категории</option>{(cats.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          {(cat || qs) && <Btn size="sm" variant="ghost" onClick={() => { setCat(""); setQs(""); }} testId="bookings-reset-filters">Сбросить</Btn>}
+        </div>
+        {list.isLoading ? <Loading rows={4} /> : !shown.length ? (
+          <Empty icon={<CalendarX2 size={19} />} title={all.length ? "Ничего не найдено" : "На этот день броней нет"} hint={all.length ? "Попробуйте другой статус или сбросьте фильтры." : "Брони создаются AI из Direct или вручную."}
+            action={all.length ? <Btn size="sm" onClick={() => { setStatus("all"); setCat(""); setQs(""); }}>Показать все</Btn> : <Btn size="sm" variant="ink" onClick={() => setSheet({})}><CalendarPlus size={14} />Новая бронь</Btn>} />
+        ) : (
+          <>
+            <div className="cb-scroll overflow-x-auto max-md:hidden">
+              <table className="cb-table min-w-[820px] text-[13px]">
+                <thead><tr><th>Время</th><th>Категория</th><th className="text-right">Мест</th><th>Клиент</th><th>Источник</th><th className="text-right">Сумма</th><th>Статус</th><th /></tr></thead>
+                <Stagger as="tbody">{shown.map((b) => (
+                  <StaggerItem as="tr" key={b.id} testId={`booking-row-${b.id}`} className={`is-click ${isActive(b) ? "" : "opacity-60"}`} onClick={() => setSheet(b)}>
+                    <td><TimeCell b={b} /></td>
+                    <td>{b.category_name}</td>
+                    <td className="text-right font-semibold">{b.quantity}</td>
+                    <td><b className="block font-semibold">{who(b)}</b>{(b.customer?.contact || b.note) && <span className="cb-faint block max-w-[220px] truncate text-[11.5px]">{[b.customer?.contact, b.note].filter(Boolean).join(" · ")}</span>}</td>
+                    <td><Chip>{b.source === "ai" ? "AI" : b.source === "manual" ? "Вручную" : b.source}</Chip></td>
+                    <td className="whitespace-nowrap text-right">{b.estimated_total != null ? money(b.estimated_total) : "—"}</td>
+                    <td><Chip tone={BOOKING_STATUS[b.status]?.tone} testId={`booking-status-${b.id}`}>{BOOKING_STATUS[b.status]?.label}</Chip></td>
+                    <td><Quick b={b} /></td>
+                  </StaggerItem>
+                ))}</Stagger>
+              </table>
+            </div>
+            <Stagger className="grid gap-2 md:hidden" testId="bookings-cards">{shown.map((b) => (
+              <StaggerItem key={b.id} testId={`booking-row-card-${b.id}`}>
+                <div role="button" tabIndex={0} className={`cb-card-row ${isActive(b) ? "" : "opacity-60"}`} onClick={() => setSheet(b)} onKeyDown={(e) => e.key === "Enter" && setSheet(b)}>
+                  <div className="flex items-start justify-between gap-2"><div className="min-w-0 text-[14px]"><TimeCell b={b} /></div><Chip tone={BOOKING_STATUS[b.status]?.tone}>{BOOKING_STATUS[b.status]?.label}</Chip></div>
+                  <div className="flex items-center justify-between gap-2 text-[13px]"><span className="min-w-0 truncate">{b.category_name} × <b>{b.quantity}</b> · {who(b)}</span><b className="flex-none">{b.estimated_total != null ? money(b.estimated_total) : ""}</b></div>
+                  <div className="flex items-center justify-between gap-2"><Chip>{b.source === "ai" ? "AI" : "Вручную"}</Chip><Quick b={b} /></div>
+                </div>
+              </StaggerItem>
+            ))}</Stagger>
+          </>
         )}
       </Pane>
-      {open && <NewBooking open={open} onClose={() => setOpen(false)} cats={active} date={date} />}
+      {sheet && <BookingSheet key={sheet.id || "new"} booking={sheet.id ? sheet : null} onClose={() => setSheet(null)} cats={active} date={date} clubNow={clubNow} />}
     </div>
   );
 }

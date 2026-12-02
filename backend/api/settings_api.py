@@ -10,7 +10,7 @@ from services import settings_store
 from services.ai import llm
 
 router = APIRouter(prefix="/api/settings")
-PLAIN = {"business": "Бизнес", "templates": "Ответы и сценарии", "risk": "Риски и передача", "booking_rules": "Правила бронирования"}
+PLAIN = {"business": "Бизнес", "templates": "Ответы и сценарии", "risk": "Риски и передача", "booking_rules": "Правила бронирования", "brain": "Мозг администратора"}
 ALIASES = {"booking-rules": "booking_rules"}
 EMERGENT_MODELS = ["claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-4-6", "claude-haiku-4-5-20251001"]
 OPENROUTER_SUGGESTED = ["anthropic/claude-sonnet-4.5", "anthropic/claude-haiku-4.5", "anthropic/claude-opus-4.1", "openai/gpt-5", "google/gemini-2.5-pro"]
@@ -63,6 +63,18 @@ async def test_ai(_=Depends(admin_only)):
             "provider": ai["llm"]["provider"], "model": ai["llm"]["model"]}
 
 
+@router.get("/brain/rulebook")
+async def rulebook(_=Depends(staff)):
+    from services.ai.brain import RULEBOOK
+    return RULEBOOK
+
+
+@router.get("/currencies")
+async def currencies(_=Depends(staff)):
+    from core.money import CURRENCIES
+    return [{"code": k, **v} for k, v in CURRENCIES.items()]
+
+
 @router.get("/{key}")
 async def get_plain(key: str, _=Depends(staff)):
     key = ALIASES.get(key, key)
@@ -88,6 +100,18 @@ async def put_plain(key: str, body: dict = Body(...), member=Depends(admin_only)
             raise HTTPException(422, "Неизвестный часовой пояс")
     if key == "business":
         allowed["is_sample"] = False
+        if "currency_code" in allowed:
+            from core.money import CURRENCIES
+            code = str(allowed["currency_code"]).upper()
+            if code not in CURRENCIES and code != "CUSTOM":
+                raise HTTPException(422, "Неизвестная валюта")
+            allowed["currency_code"] = code
+            if code != "CUSTOM" and not str(allowed.get("currency") or "").strip():
+                allowed["currency"] = CURRENCIES[code]["symbol"]
+        if "currency_position" in allowed and allowed["currency_position"] not in ("before", "after"):
+            allowed["currency_position"] = "after"
+        if "price_decimals" in allowed:
+            allowed["price_decimals"] = 2 if int(allowed["price_decimals"] or 0) >= 2 else 0
     saved = await settings_store.put(key, allowed)
     await audit(f"settings.{key}", f"Изменён раздел «{PLAIN[key]}»", actor=actor_of(member),
                 details={"fields": sorted(allowed.keys())})

@@ -1,0 +1,33 @@
+{
+  "summary": "Tested Brain settings API/UI, currency settings API/UI, deterministic 'thanks' simulator rule, templates page new groups, regression of all pages and manual booking create/edit/cancel. Everything works; one minor React console warning (duplicate key) found on /settings/brain. AI-model flows not tested (LLM budget exhausted, as instructed). Settings restored (RUB ₽ after 0, brain defaults).",
+  "backend_issues": {"critical_bugs": [], "flaky_endpoints": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "BrainPage rule examples",
+        "issue": "React warning 'two children with the same key' - rule 'Застрял в одном месте' has examples ['ау','ау','ау'] and BrainPage.tsx renders examples with key={e}",
+        "selector": "[data-testid=brain-rule-guards-*] .cb-quote",
+        "fix_priority": "LOW"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "GET/PUT /api/settings/brain: all 13 toggles + 4 numbers, persistence, unknown keys ignored",
+    "GET /api/settings/brain/rulebook: 6 groups, 27 rules (6/4/4/5/4/4)",
+    "GET /api/settings/currencies: 17 currencies",
+    "PUT /api/settings/business: KZT -> ₸, XXX -> 422, invalid position -> after, decimals 5 -> 2; restored RUB ₽ after 0",
+    "Simulator 'спасибо большое!' -> 'Пожалуйста!' reply, ai_runs[0].outcome.code == thanks",
+    "UI /settings/brain: chips '27 ситуаций' and '13 из 13 включено', 6 groups, 42 example quotes, toggle flips is-off and updates counter, number input saves and persists after reload, 'Проверить в тестовом чате' -> /test-chat, no horizontal overflow at 390px, cards single-column",
+    "UI Business currency: USD sets $ and before, dec-2 preview $250,50, KZT preview, save; Тарифы shows '150 ₸' etc, Брони shows '2 250 ₸'; restored RUB",
+    "UI Templates: groups 'Своя бронь клиента' and 'Вопросы и общение' with all 7 tpl-* textareas",
+    "Regression: 13 pages load without console errors; manual booking create, edit time, cancel via confirm dialog all work"
+  ],
+  "test_report_links": ["/app/backend/tests/test_brain_currency_api.py"],
+  "success_percentage": "backend: 100%, frontend: 100% (1 minor console warning)",
+  "updated_files": ["/app/backend/tests/test_brain_currency_api.py"],
+  "action_item_for_main_agent": "Optional: in BrainPage.tsx use key={`${e}-${i}`} for example quotes (duplicate 'ау' examples cause React duplicate-key warning). Not tested: repeat-'ау' handoff and any LLM-dependent flow. A cancelled TEST_Клиент booking (2026-12-05) and a TEST_ simulator conversation remain in the DB.",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

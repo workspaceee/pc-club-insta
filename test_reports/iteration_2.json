@@ -1,0 +1,30 @@
+{
+  "summary": "Tested NEW booking edit (PUT /api/bookings/{id}), availability+exclude_id, cron, manager reply/resume flows (API via /app/backend_test_bookings.py: 30/32 PASS, the 2 'fails' were test-script mistakes - overnight hours 10:00-06:00 so 03:00 is in-hours (07:00 correctly gives warning), status string is HUMAN_ACTIVE). UI (Clerk ticket login, desktop 1920x800 + mobile 390): Bookings page (stats, heatmap filter, tabs w/ counts, search/reset, remind bell + 'напоминание отправлено', edit sheet with duration chips/availability/estimated sum, save toast, over-capacity error toast, notify client -> system message in thread, cancel confirm dialog -> Отменённые, late 'опаздывает · будет 21:10' in row+sheet+stat, time change resets late), mobile cards, Conversations (manager reply -> У менеджера, AI silent, 'AI, ответь' answers pending, Вернуть AI, Пауза, back-to-list mobile only), theme toggle persisted after reload, settings booking/risk/templates save+persist (values restored), category/tariff delete confirm dialogs (cancelled), tariff sheet, knowledge search/confirm. No horizontal overflow on any page at 1920 or 390; no console errors. Test data: all created bookings cancelled; settings changed were reverted.",
+  "backend_issues": {
+    "critical_bugs": [],
+    "flaky_endpoints": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Thread message meta", "issue": "System messages show raw kind 'booking_update' as label in thread (e.g. '17:15 · booking_update · отправлено') instead of a Russian label like 'Изменение брони'", "selector": "[data-testid=thread]", "fix_priority": "LOW"},
+      {"component": "Mobile top nav (390px)", "issue": "Top nav pills overflow horizontally (Настройки clipped, Интеграции/Журнал reachable only by scrolling); bottom dock has no Интеграции/Журнал entries", "selector": "nav[aria-label='Навигация']", "fix_priority": "LOW"},
+      {"component": "Booking customer name", "issue": "AI-created booking from 'Меня зовут TEST_Иван, телефон +7999...' stores customer name 'Тестовый клиент' (simulator profile name) and empty contact - name/phone from message not saved on booking", "selector": "[data-testid=nb-name]", "fix_priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "PUT /bookings/{id}: edit 3->8 seats on 8 capacity succeeds (self excluded), 9 -> 409 capacity, overbooking -> 409 unavailable, out-of-hours (07:00) -> 200 + warnings, category change, cancel via PUT, estimated_total recomputed, time change resets reminder_state/late_eta, 401 w/o token, 404/422 validation",
+    "GET /bookings/availability: estimated_total and exclude_id",
+    "Cron /api/cron/reminders 401 without/with bad token, 200 accepted:true with secret",
+    "Simulator -> AI booking; manager reply sets HUMAN_ACTIVE, AI silent, resume answer_pending makes AI answer",
+    "UI bookings: summary, heatmap filter, tabs, search/reset, edit sheet, notify client message in thread, remind bell, cancel confirm, late display, Сумма column numeric, mobile cards",
+    "UI conversations incl. mobile back-to-list, theme toggle persistence, settings save/persist, confirm dialogs on delete, entrance animations visible, no overflow/console errors"
+  ],
+  "test_report_links": ["/app/backend_test_bookings.py"],
+  "success_percentage": "backend: 100% (functional), frontend: ~95%",
+  "updated_files": ["/app/backend_test_bookings.py"],
+  "action_item_for_main_agent": "Optional low-priority polish: map message kind 'booking_update' (and other raw kinds) to Russian labels in Thread; make mobile top nav not clip / add Интеграции+Журнал access on mobile; consider saving customer name/contact extracted by AI onto booking. Not verified: live Instagram/Telegram (skipped by request), reminder auto-send through cron timing, drag&drop/voice.",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

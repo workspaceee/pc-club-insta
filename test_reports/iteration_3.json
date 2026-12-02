@@ -1,0 +1,29 @@
+{
+  "summary": "Focused regression after polish fixes. API: bookings/availability returns in_past (true for 2020, false for 2030); AI saved customer name/phone from chat onto booking. UI (desktop 1920 + mobile 390, Clerk ticket auth): bookings list shows 'Иван · @test_client' + contact, edit sheet prefilled, edit+save with notify ON works, thread shows 'Изменение брони' (no raw booking_update), past-slot availability turns red with '· время уже прошло', default new-booking time = next hour, mobile dock 'Ещё' menu works/centered/closes after nav for all 4 links, dock-more hidden on desktop, templates hint plain text, test-chat empty state, Instagram status tile not stretched, no console errors on any of 13 pages, theme toggle ok, no horizontal overflow on mobile. Test booking cancelled.",
+  "backend_issues": {"critical_bugs": [], "flaky_endpoints": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Conversations list search", "issue": "Searching by customer name 'Иван' returns 0 results (list/header show @test_client handle only; booking customer name not shown or searched in Conversations)", "selector": "[data-testid=conv-search]", "fix_priority": "LOW"},
+      {"component": "Mobile conversation thread", "issue": "At 390x844 the manager reply input/send button initially sits behind the bottom dock (needs scroll to reach)", "selector": "[data-testid=manager-reply-input]", "fix_priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "GET /api/bookings/availability in_past flag",
+    "AI saves customer name/phone onto booking",
+    "Bookings list client column + edit sheet prefill nb-name/nb-contact",
+    "Booking edit save (time change) with notify toggle ON; system message 'Изменение брони' in thread",
+    "Past slot availability red + 'время уже прошло'; default start time next hour",
+    "Mobile dock-more menu: 4 links navigate, menu centered & closes; hidden on desktop",
+    "Conversations avatars, search (by handle, empty result), select, mobile back-to-list",
+    "Instagram status tile, Templates hint, Test chat empty state render correctly",
+    "Theme toggle; all 13 routes load with no console errors; no mobile horizontal overflow"
+  ],
+  "test_report_links": [],
+  "action_item_for_main_agent": "Optional low-priority: make conversation search match customer name/contact and show customer name in list/header; ensure manager reply composer is not covered by dock on mobile.",
+  "updated_files": [],
+  "success_percentage": "backend: 100%, frontend: ~95%",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

@@ -1,13 +1,13 @@
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowRight, Bot, CalendarClock, Instagram, MessageSquare, Send, TriangleAlert } from "lucide-react";
+import { Activity, ArrowRight, BellRing, Bot, CalendarClock, Gauge, Instagram, MessageSquare, Send, TriangleAlert } from "lucide-react";
 import { BOOKING_STATUS, CONV_STATUS, Chip, Count, EXPO, Empty, Loading, Pane, PaneHead, Tile } from "@/components/corbel/ui";
 import { fmtDateTime, localDT, useGet } from "@/lib/api";
 
 export default function Dashboard() {
   const nav = useNavigate();
   const q = useGet<any>(["dashboard"], "/dashboard", { refetchInterval: 20000 });
-  if (q.isLoading || !q.data) return <Loading />;
+  if (q.isLoading || !q.data) return <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <span key={i} className="cb-skel h-[104px] !rounded-[20px]" />)}</div>;
   const d = q.data;
   const max = Math.max(1, ...d.days.map((x: any) => x.auto + x.handoff));
   return (
@@ -19,16 +19,16 @@ export default function Dashboard() {
         </Pane>
       )}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Tile tone="sky" testId="kpi-inbound"><p className="cb-muted text-[13px] font-semibold">Сообщений сегодня</p><Count value={d.kpi.inbound_today} className="mt-1 block text-[30px] font-semibold tracking-[-0.03em]" /><p className="cb-muted text-[12.5px]">всего диалогов: {d.kpi.conversations}</p></Tile>
-        <Tile tone="mint" delay={0.05} testId="kpi-auto"><p className="cb-muted text-[13px] font-semibold">AI справился сам</p><Count value={d.kpi.automation_rate} format={(n) => `${Math.round(n)}%`} className="mt-1 block text-[30px] font-semibold tracking-[-0.03em]" /><p className="cb-muted text-[12.5px]">{d.kpi.auto_today} ответов · {d.kpi.handoff_today} передач</p></Tile>
-        <Tile tone="lemon" delay={0.1} testId="kpi-bookings"><p className="cb-muted text-[13px] font-semibold">Брони на сегодня</p><Count value={d.kpi.bookings_today} className="mt-1 block text-[30px] font-semibold tracking-[-0.03em]" /><p className="cb-muted text-[12.5px]">мест занято: {d.kpi.seats_today}</p></Tile>
-        <Tile tone="coral" delay={0.15} testId="kpi-waiting"><p className="cb-muted text-[13px] font-semibold">Ждут менеджера</p><Count value={d.kpi.waiting} className="mt-1 block text-[30px] font-semibold tracking-[-0.03em]" /><p className="cb-muted text-[12.5px]">в работе у менеджера: {d.kpi.human_active}</p></Tile>
+        <Tile tone="sky" testId="kpi-inbound"><p className="cb-muted text-[13px] font-semibold">Сообщений сегодня</p><Count value={d.kpi.inbound_today} className="mt-1 block text-[28px] font-semibold leading-tight tracking-[-0.03em]" /><p className="cb-muted text-[12.5px]">всего диалогов: {d.kpi.conversations}</p></Tile>
+        <Tile tone="mint" delay={0.05} testId="kpi-auto"><p className="cb-muted text-[13px] font-semibold">AI справился сам</p><Count value={d.kpi.automation_rate} format={(n) => `${Math.round(n)}%`} className="mt-1 block text-[28px] font-semibold leading-tight tracking-[-0.03em]" /><p className="cb-muted text-[12.5px]">{d.kpi.auto_today} ответов · {d.kpi.handoff_today} передач</p></Tile>
+        <Tile tone="lemon" delay={0.1} testId="kpi-bookings"><p className="cb-muted text-[13px] font-semibold">Брони на сегодня</p><Count value={d.kpi.bookings_today} className="mt-1 block text-[28px] font-semibold leading-tight tracking-[-0.03em]" /><p className="cb-muted text-[12.5px]">мест занято: {d.kpi.seats_today}</p></Tile>
+        <Tile tone="coral" delay={0.15} testId="kpi-waiting"><p className="cb-muted text-[13px] font-semibold">Ждут менеджера</p><Count value={d.kpi.waiting} className="mt-1 block text-[28px] font-semibold leading-tight tracking-[-0.03em]" /><p className="cb-muted text-[12.5px]">в работе у менеджера: {d.kpi.human_active}</p></Tile>
       </div>
 
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Pane delay={0.1} testId="activity-chart">
-          <PaneHead title="Работа AI за 7 дней" hint="Автоматические ответы и передачи менеджеру" right={<><Chip tone="ink" dot>AI</Chip><Chip tone="down" dot>Менеджер</Chip></>} />
-          <div className="flex h-[170px] items-end gap-3">
+          <PaneHead icon={<Activity />} title="Работа AI за 7 дней" hint="Автоматические ответы и передачи менеджеру" right={<><Chip tone="ink" dot>AI</Chip><Chip tone="down" dot>Менеджер</Chip></>} />
+          <div className="flex h-[150px] items-end gap-3">
             {d.days.map((x: any, i: number) => {
               const h = ((x.auto + x.handoff) / max) * 100;
               return (
@@ -47,7 +47,7 @@ export default function Dashboard() {
           </div>
         </Pane>
         <Pane delay={0.15} testId="occupancy">
-          <PaneHead title="Занято прямо сейчас" hint={`Время клуба: ${localDT(d.now_local)}`} />
+          <PaneHead icon={<Gauge />} title="Занято прямо сейчас" hint={`Время клуба: ${localDT(d.now_local)}`} />
           <div className="grid gap-3.5">
             {d.occupancy.map((c: any, i: number) => (
               <div key={c.id}>
@@ -61,11 +61,11 @@ export default function Dashboard() {
 
       <div className="grid gap-3 xl:grid-cols-3">
         <Pane delay={0.2} className="xl:col-span-1" testId="attention-list">
-          <PaneHead title="Нужно внимание" right={<button className="cb-btn cb-btn-sm cb-btn-ghost" onClick={() => nav("/conversations")}>Все <ArrowRight size={14} /></button>} />
+          <PaneHead icon={<BellRing />} title="Нужно внимание" right={<button className="cb-btn cb-btn-sm cb-btn-ghost" onClick={() => nav("/conversations")}>Все <ArrowRight size={14} /></button>} />
           {d.attention.length === 0 ? <Empty icon={<Bot size={20} />} title="Все диалоги ведёт AI" hint="Когда понадобится человек, диалог появится здесь." /> : (
             <ul className="grid gap-1">
               {d.attention.map((c: any) => (
-                <li key={c.id}><button className="cb-row grid w-full gap-1 rounded-[14px] px-3 py-2.5 text-left" onClick={() => nav(`/conversations/${c.id}`)} data-testid={`attention-${c.id}`}>
+                <li key={c.id}><button className="cb-row grid w-full gap-1 rounded-[14px] px-3 py-2 text-left" onClick={() => nav(`/conversations/${c.id}`)} data-testid={`attention-${c.id}`}>
                   <span className="flex items-center justify-between gap-2"><b className="truncate text-[13.5px]">{c.customer?.username ? `@${c.customer.username}` : c.customer?.name || "Клиент"}</b><Chip tone={CONV_STATUS[c.status]?.tone}>{CONV_STATUS[c.status]?.label}</Chip></span>
                   <span className="cb-muted truncate text-[12.5px]">{c.handoff?.reason || c.last_text}</span>
                 </button></li>
@@ -74,13 +74,13 @@ export default function Dashboard() {
           )}
         </Pane>
         <Pane delay={0.25} testId="upcoming-bookings">
-          <PaneHead title="Ближайшие брони" right={<button className="cb-btn cb-btn-sm cb-btn-ghost" onClick={() => nav("/bookings")}>Все <ArrowRight size={14} /></button>} />
+          <PaneHead icon={<CalendarClock />} title="Ближайшие брони" right={<button className="cb-btn cb-btn-sm cb-btn-ghost" onClick={() => nav("/bookings")}>Все <ArrowRight size={14} /></button>} />
           {d.upcoming.length === 0 ? <Empty icon={<CalendarClock size={20} />} title="Нет предстоящих броней" /> : (
             <ul className="grid gap-1">{d.upcoming.map((b: any) => (
-              <li key={b.id} className="flex items-center justify-between gap-2 rounded-[14px] px-3 py-2.5">
+              <li key={b.id}><button className="cb-row flex w-full items-center justify-between gap-2 rounded-[14px] px-3 py-2 text-left" onClick={() => nav("/bookings")} data-testid={`upcoming-${b.id}`}>
                 <span className="min-w-0"><b className="block truncate text-[13.5px]">{b.category_name} × {b.quantity}</b><span className="cb-muted text-[12.5px]">{localDT(b.start_local)}–{b.end_local.slice(11)}</span></span>
                 <Chip tone={BOOKING_STATUS[b.status]?.tone}>{BOOKING_STATUS[b.status]?.label}</Chip>
-              </li>))}</ul>
+              </button></li>))}</ul>
           )}
         </Pane>
         <Tile tone="ocean" delay={0.3} testId="system-status">

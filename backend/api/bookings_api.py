@@ -56,13 +56,20 @@ async def list_bookings(date: str = "", status: str = "", category_id: str = "",
 
 
 @router.get("/availability")
-async def check_availability(category_id: str, date: str, start_time: str, duration_minutes: int, _=Depends(staff)):
+async def check_availability(category_id: str, date: str, start_time: str, duration_minutes: int, quantity: int = 1,
+                             exclude_id: str = "", _=Depends(staff)):
     cat = await _category(category_id)
     rules = await settings_store.get("booking_rules")
-    start, end = bk.build_interval(date, start_time, duration_minutes)
-    free = await bk.availability(cat, start, end)
+    try:
+        start, end = bk.build_interval(date, start_time, duration_minutes)
+    except ValueError:
+        raise HTTPException(422, "Неверная дата или время")
+    free = await bk.availability(cat, start, end, exclude_id=exclude_id or None)
+    tariffs = await db.tariffs.find({"active": True, "deleted": {"$ne": True}}, {"_id": 0}).to_list(300)
     return {"category": cat["name"], "capacity": cat["capacity"], "free": free, "start": start, "end": end,
-            "within_hours": bk.within_hours(start, end, rules)}
+            "within_hours": bk.within_hours(start, end, rules),
+            "in_past": bk.to_local(start) < bk.club_now(rules.get("timezone", "Europe/Moscow")),
+            "estimated_total": bk.estimate_total(cat["id"], max(1, quantity), duration_minutes, tariffs)}
 
 
 @router.get("/day-load")
@@ -115,6 +122,69 @@ async def set_status(rid: str, body: StatusIn, member=Depends(staff)):
     await audit("booking.status", f"Бронь {cur['category_name']} {cur['start_local'].replace('T', ' ')}: {cur['status']} → {body.status}",
                 actor=actor_of(member), details={"reservation_id": rid})
     return clean(await db.reservations.find_one({"id": rid}, {"_id": 0}))
+
+
+class BookingEditIn(BaseModel):
+    category_id: str
+    quantity: int = Field(ge=1)
+    date: str
+    start_time: str
+    duration_minutes: int = Field(ge=15)
+    customer_name: str = ""
+    customer_contact: str = ""
+    note: str = ""
+    status: str = "confirmed"
+    notify_client: bool = False
+
+
+def _render(tpl: str, **kw) -> str:
+    try:
+        return (tpl or "").format(**kw)
+    except (KeyError, IndexError, ValueError):
+        return tpl or ""
+
+
+@router.put("/{rid}")
+async def edit_booking(rid: str, body: BookingEditIn, member=Depends(staff)):
+    """Full edit of a booking from the panel: time, category, seats, client, note, status."""
+    from services.bookings import edit as bke
+    from services.conversations import service as cs
+    if body.status not in bk.STATUSES:
+        raise HTTPException(422, "Недопустимый статус")
+    cur = await db.reservations.find_one({"id": rid}, {"_id": 0})
+    if not cur:
+        raise HTTPException(404, "Бронь не найдена")
+    cat = await _category(body.category_id)
+    rules = await settings_store.get("booking_rules")
+    tariffs = await db.tariffs.find({"active": True, "deleted": {"$ne": True}}, {"_id": 0}).to_list(300)
+    try:
+        start, end = bk.build_interval(body.date, body.start_time, body.duration_minutes)
+        doc, warnings = await bke.update_reservation(cur, category=cat, quantity=body.quantity, start=start, end=end, rules=rules,
+                                                     status=body.status, note=body.note, tariffs=tariffs,
+                                                     customer={"name": body.customer_name, "contact": body.customer_contact})
+    except ValueError:
+        raise HTTPException(422, "Неверная дата или время")
+    except LockBusy:
+        raise HTTPException(409, "Категория сейчас бронируется другим запросом, повторите")
+    except bk.BookingError as e:
+        raise HTTPException(409, {"code": e.code, "message": e.message, "available": e.available})
+    changes = bke.describe_changes(cur, doc)
+    notified = None
+    if body.notify_client and changes and doc.get("conversation_id"):
+        conv = await db.conversations.find_one({"id": doc["conversation_id"]}, {"_id": 0})
+        if not conv or (conv["channel"] == "instagram" and not cs.in_window(conv)):
+            notified = "skipped_window"
+        else:
+            templates = await settings_store.get("templates")
+            key = "booking_cancelled" if doc["status"] == "cancelled" else "booking_changed"
+            text = _render(templates.get(key), category=doc["category_name"], quantity=doc["quantity"], date=doc["start_local"][:10],
+                           start=doc["start_local"][11:16], end=doc["end_local"][11:16])
+            await cs.queue_outbound(conv, text, sender="system", kind="booking_update", meta={"reservation_id": rid})
+            notified = "sent"
+    await audit("booking.edited", f"Бронь изменена: {cat['name']} {start.replace('T', ' ')}–{end[11:16]}"
+                + (f" ({'; '.join(changes)})" if changes else " (без изменений)"),
+                actor=actor_of(member), details={"reservation_id": rid, "changes": changes})
+    return {**clean(doc), "warnings": warnings, "changes": changes, "notified": notified}
 
 
 @router.post("/{rid}/remind")

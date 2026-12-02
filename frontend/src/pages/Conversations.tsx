@@ -6,10 +6,16 @@ import { Btn, CONV_STATUS, Chip, Empty, Loading, Pane, PillTabs } from "@/compon
 import { AIRuns, LinkedBookings, Thread } from "@/components/chat/Thread";
 import { errText, fmtDateTime, useGet, useSend } from "@/lib/api";
 
-const FIELD_RU: Record<string, string> = { category: "Категория", quantity: "Количество", date: "Дата", start_time: "Время", duration_minutes: "Длительность, мин", existing_booking: "Существующая бронь" };
+const FIELD_RU: Record<string, string> = { category: "Категория", quantity: "Количество", date: "Дата", start_time: "Время", duration_minutes: "Длительность, мин", existing_booking: "Существующая бронь", customer_name: "Имя клиента", customer_phone: "Телефон" };
 const TG: Record<string, string> = { queued: "в очереди", sent: "отправлено", error: "ошибка отправки", not_configured: "Telegram не настроен", disabled: "отключено в настройках" };
 const DOT: Record<string, string> = { AUTO: "bg-[var(--cb-up)]", WAITING_HUMAN: "bg-[var(--cb-down)]", HUMAN_ACTIVE: "bg-[var(--cb-warn)]" };
 
+const hue = (s: string) => [...(s || "x")].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 7);
+function Avatar({ c, size = 30 }: { c: any; size?: number }) {
+  const name = who(c).replace("@", "");
+  return <span className="cb-av relative text-[11px]" style={{ width: size, height: size, ["--h" as any]: hue(c?.customer_id || c?.id || name) }} aria-hidden="true">{name.slice(0, 2).toUpperCase()}
+    <span className={`absolute -bottom-px -right-px h-2.5 w-2.5 rounded-full ring-2 ring-[var(--cb-float)] ${DOT[c?.status] || ""}`} /></span>;
+}
 const who = (c: any) => (c?.customer?.username ? `@${c.customer.username}` : c?.customer?.name || "Клиент");
 
 function Section({ title, children, open: initial = false, testId }: { title: string; children: React.ReactNode; open?: boolean; testId?: string }) {
@@ -41,12 +47,14 @@ function Detail({ id }: { id: string }) {
   const lastIn = messages.length > 0 && messages[messages.length - 1].direction === "in";
   const blocked = c.channel === "instagram" && !in_window;
   return (
-    <div className="grid min-w-0 items-start gap-3 2xl:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="grid min-w-0 items-start gap-3 2xl:grid-cols-[minmax(0,1fr)_320px]">
       <Pane className="flex min-w-0 flex-col !p-4" testId="conversation-detail">
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <b className="flex items-center gap-1.5 text-[15px]">{c.channel === "instagram" ? <Instagram size={15} /> : <Bot size={15} />}{who(c)}</b>
+            <div className="flex items-center gap-2.5"><Avatar c={c} size={36} /><div className="min-w-0">
+            <b className="flex items-center gap-1.5 text-[15px]">{c.channel === "instagram" ? <Instagram size={14} /> : <Bot size={14} />}{who(c)}</b>
             <p className="cb-faint text-[11.5px]">{c.channel === "instagram" ? (in_window ? "Окно ответа Instagram открыто (24 ч)" : "24-часовое окно Instagram закрыто") : "Тестовый чат панели"}</p>
+            </div></div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <Chip tone={st?.tone} dot testId="conv-status">{st?.label}</Chip>
@@ -100,7 +108,7 @@ export default function Conversations() {
   const q = useGet<any>(["convs", status, qs], `/conversations?status=${status}&q=${encodeURIComponent(qs)}`, { refetchInterval: 8000 });
   const counts = q.data?.counts || {};
   return (
-    <div className="grid items-start gap-3 lg:grid-cols-[300px_minmax(0,1fr)]">
+    <div className="grid items-start gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
       <Pane className={`min-w-0 !p-3 ${id ? "max-lg:hidden" : ""}`} testId="conversation-list">
         <div className="mb-2 grid gap-2">
           <PillTabs layoutId="conv-filter" variant="glass" label="Фильтр" value={filter} onSelect={setFilter}
@@ -115,15 +123,17 @@ export default function Conversations() {
             {q.data.items.map((c: any) => (
               <li key={c.id}>
                 <button data-testid={`conv-item-${c.id}`} onClick={() => nav(`/conversations/${c.id}`)} title={CONV_STATUS[c.status]?.label}
-                  className={`cb-row grid w-full gap-0.5 rounded-[12px] px-2.5 py-2 text-left ${id === c.id ? "bg-[var(--cb-glass-3)] shadow-[inset_0_0_0_1px_var(--cb-line)]" : ""}`}>
+                  className={`cb-row flex w-full items-center gap-2.5 rounded-[12px] px-2 py-2 text-left ${id === c.id ? "bg-[var(--cb-glass-3)] shadow-[inset_0_0_0_1px_var(--cb-line)]" : ""}`}>
+                  <Avatar c={c} />
+                  <span className="grid min-w-0 flex-1 gap-0.5">
                   <span className="flex items-center justify-between gap-2">
                     <b className="flex min-w-0 items-center gap-1.5 truncate text-[13px]">
-                      <span className={`h-2 w-2 flex-none rounded-full ${DOT[c.status] || ""}`} aria-hidden="true" />
                       {c.channel === "instagram" ? <Instagram size={12} /> : <Bot size={12} />}{who(c)}
                     </b>
                     <span className="flex flex-none items-center gap-1.5">{c.unread > 0 && <span className="rounded-full bg-[var(--cb-pill)] px-1.5 text-[10.5px] font-bold leading-4 text-[var(--cb-on-pill)]">{c.unread}</span>}<span className="cb-faint text-[11px]">{fmtDateTime(c.last_message_at)}</span></span>
                   </span>
-                  <span className="cb-muted truncate pl-3.5 text-[12px]">{c.last_direction === "out" ? "→ " : ""}{c.last_text}</span>
+                  <span className="cb-muted truncate text-[12px]">{c.last_direction === "out" ? "→ " : ""}{c.last_text}</span>
+                  </span>
                 </button>
               </li>
             ))}

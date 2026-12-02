@@ -6,8 +6,10 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-Intent = Literal["booking", "business_question", "complaint", "human_request", "greeting", "late", "other"]
-Action = Literal["reply", "ask_clarification", "check_availability", "create_booking", "handoff", "late_notice"]
+Intent = Literal["booking", "booking_manage", "availability", "price", "business_question", "complaint", "human_request",
+                 "greeting", "thanks", "late", "offtopic", "abuse", "other"]
+Action = Literal["reply", "ask_clarification", "check_availability", "create_booking", "handoff", "late_notice",
+                 "cancel_booking", "modify_booking", "booking_info", "availability_info", "price_quote", "close"]
 
 
 class Extracted(BaseModel):
@@ -16,13 +18,25 @@ class Extracted(BaseModel):
     date: Optional[str] = None           # YYYY-MM-DD, only if the client stated/implied it explicitly
     start_time: Optional[str] = None     # HH:MM
     duration_minutes: Optional[int] = None
+    customer_name: Optional[str] = None  # only if the client introduced himself in the chat
+    customer_phone: Optional[str] = None  # only if the client wrote a phone number
+    end_time: Optional[str] = None       # HH:MM — "продлите до 2 ночи", "до 23:00" when changing a booking
+    extend_minutes: Optional[int] = None  # "продлите на час" = 60
+
+    @field_validator("customer_name", "customer_phone", mode="before")
+    @classmethod
+    def _short(cls, v):
+        if v in (None, "", "null") or not isinstance(v, (str, int)):
+            return None
+        v = str(v).strip()
+        return v[:80] or None
 
     @field_validator("date")
     @classmethod
     def _date(cls, v):
         return v if v and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else None
 
-    @field_validator("start_time")
+    @field_validator("start_time", "end_time")
     @classmethod
     def _time(cls, v):
         if not v:
@@ -32,7 +46,7 @@ class Extracted(BaseModel):
             return None
         return f"{int(m.group(1)):02d}:{m.group(2)}"
 
-    @field_validator("quantity", "duration_minutes", mode="before")
+    @field_validator("quantity", "duration_minutes", "extend_minutes", mode="before")
     @classmethod
     def _ints(cls, v):
         if v in (None, "", "null"):
@@ -57,6 +71,32 @@ class AIResult(BaseModel):
     reply_draft: str = ""
     late_minutes: Optional[int] = None      # client says they will be late by N minutes ("буду через 20 минут")
     existing_booking: Optional[str] = None  # "replace" | "add" — only when the dialog already has an active booking
+    booking_ref: Optional[int] = None       # 1-based number of the booking in АКТИВНЫЕ БРОНИ the client refers to
+    side_answer: str = ""                   # short answer (from DATA only) to an extra question asked next to a booking
+
+    @field_validator("intent", mode="before")
+    @classmethod
+    def _intent(cls, v):
+        return v if v in Intent.__args__ else "other"
+
+    @field_validator("action", mode="before")
+    @classmethod
+    def _action(cls, v):
+        return v if v in Action.__args__ else "reply"
+
+    @field_validator("booking_ref", mode="before")
+    @classmethod
+    def _ref(cls, v):
+        try:
+            n = int(float(v))
+        except (TypeError, ValueError):
+            return None
+        return n if 0 < n <= 20 else None
+
+    @field_validator("side_answer", "reply_draft", mode="before")
+    @classmethod
+    def _txt(cls, v):
+        return v.strip() if isinstance(v, str) else ""
 
     @field_validator("late_minutes", mode="before")
     @classmethod
