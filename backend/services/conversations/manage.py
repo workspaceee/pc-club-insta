@@ -173,10 +173,10 @@ async def modify(conv: dict, result, active: list[dict], categories: list[dict],
     total = f" Ориентировочная стоимость: {fmt_money(doc['estimated_total'], business)}." if doc.get("estimated_total") else ""
     text = render(templates.get("modify_ok"), total_line=total, **fmt_new)
     if doc.get("status") == "pending":
-        await db.reservations.update_one({"id": doc["id"]}, {"$unset": {"receipt_token": "", "receipt_sent": "", "decided_by": ""}})
+        await db.reservations.update_one({"id": doc["id"]}, {"$unset": {"decided_by": ""}})
         last = await db.messages.find_one({"conversation_id": conv["id"], "direction": "in"}, {"_id": 0, "text": 1}, sort=[("created_at", -1)])
         await confirm.notify_staff(doc, "changed", (last or {}).get("text") or "")
-        text += " Администратор подтвердит изменения, и мы пришлём новый чек."
+        text += " Администратор подтвердит изменения."
     return Outcome("booking", code="booking_modified", booking=doc, text=text)
 
 

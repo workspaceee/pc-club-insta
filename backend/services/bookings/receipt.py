@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 FONT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "fonts")
 W, H = 1080, 1520
+RECEIPT_LANG = "en"  # receipts are always in English (the club's decision), whatever language the chat is in
 # Brand palette: red / white / black only (greys are tints of black for secondary text).
 RED, RED_DARK = (225, 29, 42), (170, 14, 26)
 BLACK, WHITE = (10, 10, 10), (255, 255, 255)

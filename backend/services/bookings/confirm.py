@@ -3,7 +3,8 @@
 1. AI checks the seats and creates the booking as `pending` — the seats are already held, so two
    clients can never get the same seats (the capacity check counts pending bookings too).
 2. Staff get a Telegram card with ✅ Confirm / ❌ Cancel (also possible in the panel).
-3. Confirm → the client gets a short message + the receipt picture; Cancel → a cancellation message.
+3. Confirm → the client gets the receipt picture (English, «CONFIRMED») — exactly ONCE per booking, only after
+   a staff confirmation; Cancel → a cancellation message (text only).
 Every decision is atomic: the first press wins, a second press only reports the current state.
 """
 import logging
@@ -45,7 +46,9 @@ async def decide(rid: str, decision: str, *, who: str, base: str, via: str) -> t
     now_local = bk.fmt(bk.club_now(rules.get("timezone", "Europe/Moscow")))
     upd = {"decided_by": who, "decided_via": via, "decided_at": now_utc(), "decided_at_local": now_local, "updated_at": now_utc()}
     if decision == "confirm":
-        upd.update({"status": "confirmed", "receipt_token": secrets.token_urlsafe(18)})
+        cur = await db.reservations.find_one({"id": rid}, {"_id": 0, "receipt_token": 1}) or {}
+        # one receipt per booking: a re-confirmation (after a change) keeps the same picture link
+        upd.update({"status": "confirmed", "receipt_token": cur.get("receipt_token") or secrets.token_urlsafe(18)})
     else:
         upd.update({"status": "cancelled", "cancel_reason": "staff"})
     b = await db.reservations.find_one_and_update({"id": rid, "status": "pending"}, {"$set": upd}, projection={"_id": 0},
@@ -64,7 +67,6 @@ async def decide(rid: str, decision: str, *, who: str, base: str, via: str) -> t
 
 
 async def _tell_client(b: dict, decision: str, base: str) -> None:
-    from services.ai import language
     from services.bookings import receipt
     from services.conversations import service as cs
     if not b.get("conversation_id"):
@@ -79,8 +81,10 @@ async def _tell_client(b: dict, decision: str, base: str) -> None:
     fmt = dict(category=b["category_name"], quantity=b["quantity"], date=ru_date(b["start_local"][:10]),
                start=b["start_local"][11:16], end=b["end_local"][11:16], code=b.get("code") or "")
     if decision == "confirm":
-        lang = receipt.lang_code(await language.client_language_name(conv))
-        await db.reservations.update_one({"id": b["id"]}, {"$set": {"receipt_lang": lang, "receipt_state": "sent", "receipt_sent": True}})
+        if b.get("receipt_sent"):
+            return  # the receipt goes to the client only once per booking
+        await db.reservations.update_one({"id": b["id"]}, {"$set": {"receipt_lang": receipt.RECEIPT_LANG, "receipt_state": "sent",
+                                                                    "receipt_sent": True}})
         # by default the client gets ONLY the receipt picture; an owner-written caption is sent with it if set
         text = render(templates.get("booking_staff_confirmed"), **fmt) if (templates.get("booking_staff_confirmed") or "").strip() else ""
         await cs.queue_outbound(conv, text, sender="system", kind="receipt", dedupe_key=f"receipt:{b['id']}",
@@ -95,13 +99,13 @@ async def _tell_client(b: dict, decision: str, base: str) -> None:
 async def receipt_png(token: str) -> bytes | None:
     from services.bookings import receipt
     b = await db.reservations.find_one({"receipt_token": token}, {"_id": 0})
-    if not b:
-        return None
+    if not b or b.get("status") not in ("confirmed", "completed"):
+        return None  # the picture says CONFIRMED — it exists only for a booking the staff confirmed
     business = await settings_store.get("business")
     rules = await settings_store.get("booking_rules")
     cat = await db.resource_categories.find_one({"id": b["category_id"]}, {"_id": 0, "kind": 1}) or {}
     money = fmt_money(b["estimated_total"], business) if b.get("estimated_total") else ""
     return receipt.render(b, club=business.get("club_name") or business.get("business_name") or "Club",
                           address=business.get("address", ""), instagram=business.get("instagram_handle", ""), money=money,
-                          lang=b.get("receipt_lang") or "en", hold_minutes=int(rules.get("late_hold_minutes", 15)),
+                          lang=receipt.RECEIPT_LANG, hold_minutes=int(rules.get("late_hold_minutes", 15)),
                           is_console=cat.get("kind") == "console")

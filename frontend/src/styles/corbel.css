@@ -279,3 +279,4 @@ html.dark body{background:#0b0b0b}
 .cb-seat-dot.is-confirmed{background:var(--cb-pill)}
 .cb-seat-dot.is-pending{background:repeating-linear-gradient(135deg,var(--cb-hatch) 0 3px,var(--cb-hatch-bg) 3px 6px);box-shadow:inset 0 0 0 1.5px var(--cb-text)}
 .cb-seat-dot.is-free{background:var(--cb-well);box-shadow:inset 0 0 0 1px var(--cb-line)}
+.cb-receipt-cap em{display:none}.cb-receipt-cap[data-unavailable="1"] em{display:inline}

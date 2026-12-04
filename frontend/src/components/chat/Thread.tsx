@@ -26,8 +26,9 @@ export function Thread({ messages, typing }: { messages: any[]; typing?: boolean
             )}
             {images(m).map((a: any, i: number) => (
               <a key={i} href={receiptSrc(a.url)} target="_blank" rel="noreferrer" className={`${m.text ? "mt-1.5" : ""} block w-[200px] overflow-hidden rounded-[16px] bg-[var(--cb-surface-2)] shadow-[0_0_0_1px_var(--cb-line)] transition-transform hover:scale-[1.02]`} data-testid={a.kind === "receipt" ? "msg-receipt" : "msg-image"}>
-                <img src={receiptSrc(a.url)} alt={a.kind === "receipt" ? tx("Чек брони") : tx("Изображение")} className="block h-auto w-full" loading="lazy" />
-                {a.kind === "receipt" && <span className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px] font-semibold"><ReceiptText size={13} />{tx("Чек брони")}</span>}
+                <img src={receiptSrc(a.url)} alt={a.kind === "receipt" ? tx("Чек брони") : tx("Изображение")} className="block h-auto w-full" loading="lazy"
+                  onError={(e) => { e.currentTarget.style.display = "none"; const n = e.currentTarget.nextElementSibling as HTMLElement | null; if (n) n.dataset.unavailable = "1"; }} />
+                {a.kind === "receipt" && <span className="cb-receipt-cap flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px] font-semibold"><ReceiptText size={13} />{tx("Чек брони")}<em className="cb-faint not-italic">{tx(" · ждёт повторного подтверждения")}</em></span>}
               </a>
             ))}
             <span className="cb-faint mt-1 flex items-center gap-1.5 px-1 text-[11px]">

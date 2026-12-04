@@ -107,6 +107,21 @@ async def main():
             local = B + url[url.index("/api/") + 4:] if "/api/" in url else url
             png = urllib.request.urlopen(local).read()
             check("receipt PNG is served", png[:4] == b"\x89PNG", f"{len(png)} bytes")
+        r1 = await db.reservations.find_one({"id": b1["id"]}, {"_id": 0})
+        check("receipt is in English even for a Russian-speaking client", r1.get("receipt_lang") == "en", r1.get("receipt_lang"))
+        # client changes the booking -> back to pending -> staff confirm again: NO second receipt, same picture link
+        await db.reservations.update_one({"id": b1["id"]}, {"$set": {"status": "pending"}})
+        try:
+            urllib.request.urlopen(local)
+            check("no CONFIRMED picture while the booking is pending again", False)
+        except urllib.error.HTTPError as e:
+            check("no CONFIRMED picture while the booking is pending again", e.code == 404)
+        check("re-confirm after a change -> 200", press(b1["id"], "ok", 7) == 200)
+        r1b = await db.reservations.find_one({"id": b1["id"]}, {"_id": 0})
+        check("re-confirm keeps the same receipt link", r1b.get("receipt_token") == r1.get("receipt_token"))
+        msgs = await outbound(conv_id)
+        check("still exactly one receipt after re-confirm", len([m for m in msgs if m.get("kind") == "receipt"]) == 1)
+        check("picture served again once confirmed", urllib.request.urlopen(local).status == 200)
         conv = await db.conversations.find_one({"id": conv_id}, {"_id": 0})
         check("dialog list shows «🧾 Чек брони», not [вложение]", conv.get("last_text") == "🧾 Чек брони", conv.get("last_text"))
 

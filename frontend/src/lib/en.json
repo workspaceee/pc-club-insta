@@ -681,5 +681,6 @@
  "ждёт подтверждения (место держим)": "awaiting confirmation (seat is held)",
  "свободно": "free",
  "Нажмите «Сейчас», чтобы вернуться к живой загрузке": "Press «Now» to return to live occupancy",
- "Изображение": "Image"
+ "Изображение": "Image",
+ " · ждёт повторного подтверждения": " · awaiting re-confirmation"
 }
