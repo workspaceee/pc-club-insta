@@ -103,7 +103,8 @@ async def receipt_png(token: str) -> bytes | None:
         return None  # the picture says CONFIRMED — it exists only for a booking the staff confirmed
     business = await settings_store.get("business")
     rules = await settings_store.get("booking_rules")
-    cat = await db.resource_categories.find_one({"id": b["category_id"]}, {"_id": 0, "kind": 1}) or {}
+    cat = await db.resource_categories.find_one({"id": b["category_id"]}, {"_id": 0, "kind": 1, "name": 1, "name_en": 1}) or {}
+    b = {**b, "zone_en": receipt.zone_name(cat, b.get("category_name", ""))}
     money = fmt_money(b["estimated_total"], business) if b.get("estimated_total") else ""
     return receipt.render(b, club=business.get("club_name") or business.get("business_name") or "Club",
                           address=business.get("address", ""), instagram=business.get("instagram_handle", ""), money=money,

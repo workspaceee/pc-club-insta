@@ -14,6 +14,7 @@ router = APIRouter(prefix="/api")
 
 class CategoryIn(BaseModel):
     name: str
+    name_en: str = ""  # name on the English receipt picture ("PC General")
     capacity: int = Field(ge=0, le=1000)
     description: str = ""
     kind: str = "pc"  # pc | room | console | other

@@ -144,3 +144,4 @@
 - Tests: tests/test_language_group_unit.py (51 unit tests), tests/scenario_staff_decision.py (Telegram buttons → receipt only / cancel text only / double press / conflicts, no AI needed) — ALL PASS.
 - BLOCKER: Emergent LLM key budget exhausted during this iteration (AI replies → handoff until top-up).
 - 8b: receipt is ALWAYS English (receipt.RECEIPT_LANG) and sent exactly once per booking, only after a staff Confirm; re-confirm after a client change keeps the same link and sends nothing new; /api/receipts/* returns 404 unless the booking is confirmed/completed (picture says CONFIRMED). scenario_staff_decision.py: 23 checks pass.
+- 8c: receipt has no Cyrillic: categories.name_en (panel field «Название на чеке», IMBA: PC General / PC VIP / PlayStation 5), fallback strips Cyrillic words, guest names/address transliterated (receipt.latin). Unit tests 56 pass.

@@ -26,6 +26,7 @@ SOURCE = "imba_setup"
 DAY, EVENING = ("10:00", "15:00"), ("15:00", "06:00")
 
 SPECS = "Ryzen 7 5800X, 32 ГБ RAM, RTX 4060 8 ГБ"
+NAME_EN = {"pc": "PC General", "vip": "PC VIP", "ps5": "PlayStation 5"}  # zone names on the (English) receipt
 CATEGORIES = [
     ("pc", "PC — общий зал", 20, "pc",
      f"20 компьютеров: мониторы 1440p 155 Гц, периферия HyperX (мышь, клавиатура, гарнитура), кресла DXRacer Formula. {SPECS}. Для обычной игры."),
@@ -179,7 +180,7 @@ async def run() -> None:
         ids[key] = (cid, name)
         await db.resource_categories.update_one({"id": cid}, {"$set": {
             "id": cid, "key": key, "name": name, "capacity": cap, "kind": kind, "description": desc, "active": True, "deleted": False,
-            "sort": i, "source": SOURCE, "updated_at": now}, "$setOnInsert": {"created_at": now}}, upsert=True)
+            "name_en": NAME_EN.get(key, ""), "sort": i, "source": SOURCE, "updated_at": now}, "$setOnInsert": {"created_at": now}}, upsert=True)
 
     # 3. tariffs (upsert by name; ones no longer in the list are soft-deleted)
     names = []

@@ -682,5 +682,7 @@
  "свободно": "free",
  "Нажмите «Сейчас», чтобы вернуться к живой загрузке": "Press «Now» to return to live occupancy",
  "Изображение": "Image",
- " · ждёт повторного подтверждения": " · awaiting re-confirmation"
+ " · ждёт повторного подтверждения": " · awaiting re-confirmation",
+ "Название на чеке (английский)": "Name on the receipt (English)",
+ "Чек клиенту всегда на английском. Пусто — возьмём название без кириллицы.": "The client's receipt is always in English. Empty — the name without Cyrillic is used."
 }

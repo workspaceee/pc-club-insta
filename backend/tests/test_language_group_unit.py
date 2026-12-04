@@ -135,3 +135,23 @@ def test_group_rule_handoff(text, code):
 def test_group_rule_can_be_switched_off():
     assert brain.group_rule(["нас 6 человек"], {"group_handoff": False}) is None
     assert brain.group_rule(["нас 6 человек"], {"group_handoff_from": 8}) is None
+
+
+# ------------------------------------------------------------------ English-only receipt
+from services.bookings import receipt as R  # noqa: E402
+
+
+@pytest.mark.parametrize("cat,expected", [
+    ({"name": "PC — общий зал", "name_en": "PC General"}, "PC General"),
+    ({"name": "PC — общий зал", "kind": "pc"}, "PC"),
+    ({"name": "Комната", "kind": "room"}, "Room"),
+    ({"name": "PlayStation 5", "kind": "console"}, "PlayStation 5"),
+])
+def test_receipt_zone_is_latin(cat, expected):
+    assert R.zone_name(cat) == expected
+
+
+def test_receipt_texts_have_no_cyrillic():
+    assert R.latin("Иван Петров") == "Ivan Petrov"
+    assert R.RECEIPT_LANG == "en"
+    assert not any(L.CYR.search(str(v)) for v in R.L["en"].values())

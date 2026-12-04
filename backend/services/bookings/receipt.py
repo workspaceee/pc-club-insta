@@ -1,6 +1,7 @@
 """Reservation receipt — a PNG "ticket" sent to the client in Direct after staff confirm the booking."""
 import hashlib
 import io
+import re
 import os
 from datetime import datetime
 from functools import lru_cache
@@ -41,6 +42,37 @@ L = {
 }
 LANG_BY_NAME = {"english": "en", "russian": "ru", "русский": "ru", "ukrainian": "uk", "украинский": "uk", "lithuanian": "lt",
                 "lietuvių": "lt", "литовский": "lt", "ru": "ru", "uk": "uk", "lt": "lt", "en": "en"}
+
+
+_CYR = re.compile(r"[а-яёіїєґ]", re.I)
+_TR = dict(zip("абвгдезийклмнопрстуфхцыэ", "abvgdezijklmnoprstufhcye"))
+_TR.update({"ё": "e", "ж": "zh", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ь": "", "ю": "yu", "я": "ya", "і": "i", "ї": "yi", "є": "ye", "ґ": "g"})
+_KIND_EN = {"pc": "PC", "console": "Console", "room": "Room"}
+
+
+def latin(text: str) -> str:
+    """Transliterate Cyrillic (guest names) so the English receipt has no Cyrillic letters."""
+    out = []
+    for ch in text or "":
+        lo = ch.lower()
+        if lo in _TR:
+            t = _TR[lo]
+            out.append(t.capitalize() if ch != lo and t else t)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def zone_name(category: dict | None, fallback: str = "") -> str:
+    """English zone name for the receipt: the category's name_en, else its name without Cyrillic words."""
+    c = category or {}
+    if (c.get("name_en") or "").strip():
+        return c["name_en"].strip()
+    name = c.get("name") or fallback or ""
+    if not _CYR.search(name):
+        return name
+    rest = re.sub(r"\s*[-—–·,:]\s*$", "", " ".join(w for w in name.split() if not _CYR.search(w))).strip(" -—–·,:")
+    return rest or _KIND_EN.get(c.get("kind", ""), latin(name))
 
 
 def lang_code(name: str | None) -> str:
@@ -108,7 +140,8 @@ def render(b: dict, *, club: str, address: str = "", instagram: str = "", money:
     # soft glow + header band
     band = _gradient(W, 10)
     img.paste(band, (0, 0))
-    d.text((80, 92), (club or "Club").upper(), font=_fit(d, (club or "Club").upper(), "ExtraBold", 64, W - 160), fill=ON_BG)
+    club = latin(club or "Club")
+    d.text((80, 92), club.upper(), font=_fit(d, club.upper(), "ExtraBold", 64, W - 160), fill=ON_BG)
     d.text((80, 178), t["title"], font=_font("Bold", 28), fill=RED)
 
     # ticket card
@@ -124,7 +157,7 @@ def render(b: dict, *, club: str, address: str = "", instagram: str = "", money:
     d.text((x0 + 124, y0 + 63), pill, font=pf, fill=WHITE)
 
     # main line: zone × qty, big time
-    zone = b.get("category_name", "")
+    zone = zone_name(None, b.get("category_name", "")) if not b.get("zone_en") else b["zone_en"]
     d.text((x0 + 50, y0 + 150), f"{zone}", font=_fit(d, zone, "ExtraBold", 58, x1 - x0 - 100), fill=INK)
     time_s = f"{b['start_local'][11:16]} – {b['end_local'][11:16]}"
     tf = _font("ExtraBold", 104)
@@ -150,7 +183,7 @@ def render(b: dict, *, club: str, address: str = "", instagram: str = "", money:
     if money:
         rows.append((t["price"], money))
     cust = b.get("customer") or {}
-    guest = cust.get("username") and f"@{cust['username']}" or cust.get("name") or ""
+    guest = cust.get("username") and f"@{cust['username']}" or latin(cust.get("name") or "")
     if guest:
         rows.append((t["guest"], guest))
     rows.append((t["code"], b.get("code") or b["id"][:8].upper()))
@@ -180,7 +213,7 @@ def render(b: dict, *, club: str, address: str = "", instagram: str = "", money:
     for line in _wrap(d, note, nf, W - 160)[:2]:
         d.text((80, fy), line, font=nf, fill=ON_BG_MUTED)
         fy += 38
-    foot = "  ·  ".join(x for x in (address, instagram) if x)
+    foot = latin("  ·  ".join(x for x in (address, instagram) if x))
     if foot:
         d.text((80, fy + 8), foot, font=_fit(d, foot, "Bold", 27, W - 160), fill=ON_BG)
 

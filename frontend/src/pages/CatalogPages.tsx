@@ -147,6 +147,7 @@ export function BookingSettingsPage() {
       <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? tx("Изменить категорию") : tx("Новая категория")} testId="category-sheet">
         {edit && <>
           <Field label={tx("Название")}><input className="cb-input" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} data-testid="category-name" /></Field>
+          <Field label={tx("Название на чеке (английский)")} hint={tx("Чек клиенту всегда на английском. Пусто — возьмём название без кириллицы.")}><input className="cb-input" value={edit.name_en || ""} placeholder="PC General" onChange={(e) => setEdit({ ...edit, name_en: e.target.value })} data-testid="category-name-en" /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={tx("Количество мест")}><input className="cb-input" type="number" min={0} value={edit.capacity} onChange={(e) => setEdit({ ...edit, capacity: Number(e.target.value) })} data-testid="category-capacity" /></Field>
             <Field label={tx("Тип")}><select className="cb-input cb-select" value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value })}>{Object.entries(CKIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
