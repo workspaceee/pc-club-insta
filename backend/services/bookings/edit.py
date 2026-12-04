@@ -41,7 +41,7 @@ async def update_reservation(cur: dict, *, category: dict, quantity: int, start:
         "category_id": category["id"], "category_name": category["name"], "quantity": quantity,
         "start_local": start, "end_local": end, "duration_minutes": dur, "status": status,
         "customer": {**(cur.get("customer") or {}), **customer}, "note": note,
-        "estimated_total": bk.estimate_total(category["id"], quantity, dur, tariffs),
+        "estimated_total": bk.estimate_total(category["id"], quantity, dur, tariffs, start),
         "updated_at": now_utc(),
     }
     if time_changed:  # a new time means a new reminder and the old lateness no longer applies

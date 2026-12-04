@@ -106,12 +106,86 @@ def fit_in_hours(start: str, rules: dict) -> dict | None:
     return None
 
 
-def estimate_total(category_id: str, quantity: int, duration_minutes: int, tariffs: list[dict]) -> float | None:
-    """Cheapest of: hourly rate × hours, or a package of exactly this duration (e.g. night package). Estimate only."""
+def _hm(v: str | None) -> int | None:
+    try:
+        h, m = str(v or "").strip().split(":")
+        return (int(h) % 24) * 60 + int(m)
+    except ValueError:
+        return None
+
+
+def tariff_window(t: dict) -> tuple[int, int] | None:
+    """(from, to) minutes of the day when a tariff applies; None = any time. to <= from wraps past midnight."""
+    a, b = _hm(t.get("time_from")), _hm(t.get("time_to"))
+    if a is None or b is None or a == b:
+        return None
+    return a, b
+
+
+def _in_window(minute: int, win: tuple[int, int] | None) -> bool:
+    if win is None:
+        return True
+    a, b = win
+    m = minute % 1440
+    return a <= m < b if a < b else (m >= a or m < b)
+
+
+def _session_in_window(start_min: int, duration: int, win: tuple[int, int] | None) -> bool:
+    """The whole session [start, start+duration) lies inside one occurrence of the window."""
+    if win is None:
+        return True
+    a, b = win
+    length = (b - a) % 1440 or 1440
+    offset = (start_min - a) % 1440
+    return offset + duration <= length
+
+
+PACKAGE_EXTRA_MAX = 180  # a package may give more time than asked ("3+1"): pay the package for 3 h, get 4 h
+
+
+def estimate_total(category_id: str, quantity: int, duration_minutes: int, tariffs: list[dict],
+                   start: str | None = None) -> float | None:
+    """Cheapest of: hourly rates by time of day × duration, or a package that covers the duration
+    (and, if limited to hours like 15:00–06:00, fits into them). Estimate only.
+    Without a start time, time-limited tariffs are skipped (the price depends on the hour)."""
     mine = [t for t in tariffs if t.get("active", True) and t.get("category_id") == category_id]
-    options = [float(t.get("price") or 0) * quantity * duration_minutes / 60 for t in mine if t.get("unit") == "hour"]
-    options += [float(t.get("price") or 0) * quantity for t in mine
-                if t.get("unit") == "package" and t.get("duration_minutes") and int(t["duration_minutes"]) == int(duration_minutes)]
+    dur = int(duration_minutes or 0)
+    if dur <= 0:
+        return None
+    start_min = None
+    if start:
+        try:
+            s = to_local(start)
+            start_min = s.hour * 60 + s.minute
+        except ValueError:
+            start_min = None
+    options: list[float] = []
+    hourly = [t for t in mine if t.get("unit") == "hour"]
+    if hourly:
+        if start_min is None:
+            plain = [t for t in hourly if tariff_window(t) is None]
+            options += [float(t.get("price") or 0) * quantity * dur / 60 for t in plain]
+        else:
+            total, ok, step = 0.0, True, 5
+            for off in range(0, dur, step):
+                chunk = min(step, dur - off)
+                rates = [float(t.get("price") or 0) for t in hourly if _in_window(start_min + off, tariff_window(t))]
+                if not rates:
+                    ok = False
+                    break
+                total += min(rates) * chunk / 60
+            if ok:
+                options.append(total * quantity)
+    for t in mine:
+        if t.get("unit") != "package" or not t.get("duration_minutes"):
+            continue
+        pd = int(t["duration_minutes"])
+        if not (dur <= pd <= dur + PACKAGE_EXTRA_MAX):
+            continue
+        win = tariff_window(t)
+        if win is not None and (start_min is None or not _session_in_window(start_min, dur, win)):
+            continue  # the asked time must fit the package hours (e.g. 15:00–06:00)
+        options.append(float(t.get("price") or 0) * quantity)
     return round(min(options), 2) if options else None
 
 
@@ -165,7 +239,7 @@ async def create_reservation(*, category: dict, quantity: int, start: str, end: 
             "quantity": quantity, "start_local": start, "end_local": end, "duration_minutes": dur,
             "status": status, "source": source, "conversation_id": conversation_id,
             "customer": customer or {}, "note": note,
-            "estimated_total": estimate_total(category["id"], quantity, dur, tariffs or []),
+            "estimated_total": estimate_total(category["id"], quantity, dur, tariffs or [], start),
             "idempotency_key": idempotency_key, "created_at": now_utc(), "updated_at": now_utc(),
         }
         await db.reservations.insert_one(doc)

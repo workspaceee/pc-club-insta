@@ -69,7 +69,7 @@ async def check_availability(category_id: str, date: str, start_time: str, durat
     return {"category": cat["name"], "capacity": cat["capacity"], "free": free, "start": start, "end": end,
             "within_hours": bk.within_hours(start, end, rules),
             "in_past": bk.to_local(start) < bk.club_now(rules.get("timezone", "Europe/Moscow")),
-            "estimated_total": bk.estimate_total(cat["id"], max(1, quantity), duration_minutes, tariffs)}
+            "estimated_total": bk.estimate_total(cat["id"], max(1, quantity), duration_minutes, tariffs, start)}
 
 
 @router.get("/day-load")

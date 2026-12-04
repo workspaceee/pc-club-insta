@@ -35,7 +35,7 @@ export function TariffsPage() {
     <div className="grid gap-3" data-testid="tariffs-page">
       <Pane>
         <PaneHead icon={<Tag />} title={tx("Тарифы, пакеты и услуги")} hint={tx("AI называет цены только из этого списка; стоимость брони считается по часовому тарифу категории")}
-          right={<Btn size="sm" variant="ink" onClick={() => setEdit({ name: "", kind: "tariff", category_id: cats.data?.[0]?.id || null, price: 0, unit: "hour", duration_minutes: null, conditions: "", active: true, sort: 0 })} testId="tariff-add-btn"><Plus size={14} />{tx("Добавить")}</Btn>} />
+          right={<Btn size="sm" variant="ink" onClick={() => setEdit({ name: "", kind: "tariff", category_id: cats.data?.[0]?.id || null, price: 0, unit: "hour", duration_minutes: null, conditions: "", time_from: "", time_to: "", active: true, sort: 0 })} testId="tariff-add-btn"><Plus size={14} />{tx("Добавить")}</Btn>} />
         {tariffs.isLoading ? <Loading rows={4} /> : !tariffs.data?.length ? <Empty icon={<Tag size={20} />} title={tx("Тарифов пока нет")} /> : (
           <div className="cb-scroll overflow-x-auto"><table className="cb-table min-w-[720px] text-[13.5px]">
             <thead><tr><th>{tx("Название")}</th><th>{tx("Тип")}</th><th>{tx("Категория")}</th><th>{tx("Цена")}</th><th>{tx("Условия")}</th><th>{tx("Активен")}</th><th /></tr></thead>
@@ -43,7 +43,7 @@ export function TariffsPage() {
               <StaggerItem as="tr" key={t.id} className={`is-click ${t.active ? "" : "opacity-55"}`} testId={`tariff-row-${t.id}`} onClick={() => setEdit({ ...t })}>
                 <td className="font-semibold">{t.name}</td><td><Chip>{TKIND[t.kind] || t.kind}</Chip></td><td>{t.category_name || "—"}</td>
                 <td className="whitespace-nowrap"><b>{money(t.price)}</b> <span className="cb-faint">{UNIT[t.unit]}</span></td>
-                <td className="cb-muted max-w-[260px] truncate">{t.conditions || "—"}</td>
+                <td className="cb-muted max-w-[260px] truncate">{t.time_from && t.time_to && <Chip>{t.time_from}–{t.time_to}</Chip>} {t.conditions || (t.time_from ? "" : "—")}</td>
                 <td onClick={(e) => e.stopPropagation()}><Switch on={t.active} onChange={(v) => crud.save({ ...t, active: v }, () => {})} label={tx("Активен")} testId={`tariff-active-${t.id}`} /></td>
                 <td className="whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}><Btn size="sm" variant="ghost" onClick={() => setEdit({ ...t })} testId={`tariff-edit-${t.id}`} title={tx("Изменить")}><Pencil size={14} /></Btn><Btn size="sm" variant="ghost" onClick={() => crud.remove(t)} testId={`tariff-delete-${t.id}`} title={tx("Удалить")}><Trash2 size={14} /></Btn></td>
               </StaggerItem>
@@ -61,6 +61,10 @@ export function TariffsPage() {
             <Field label={tx("Единица")}><select className="cb-input cb-select" value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })}>{Object.entries(UNIT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             {edit.unit === "package" && <Field label={tx("Длительность пакета, мин")}><input className="cb-input" type="number" value={edit.duration_minutes || ""} onChange={(e) => setEdit({ ...edit, duration_minutes: e.target.value ? Number(e.target.value) : null })} /></Field>}
           </div>
+          <div className="grid grid-cols-2 gap-3" data-testid="tariff-hours">
+            <Field label={tx("Действует с")} hint={tx("Пусто — в любое время")}><input className="cb-input" type="time" value={edit.time_from || ""} onChange={(e) => setEdit({ ...edit, time_from: e.target.value })} data-testid="tariff-time-from" /></Field>
+            <Field label={tx("до")} hint={tx("Раньше начала — значит после полуночи (15:00–06:00)")}><input className="cb-input" type="time" value={edit.time_to || ""} onChange={(e) => setEdit({ ...edit, time_to: e.target.value })} data-testid="tariff-time-to" /></Field>
+          </div>
           <Field label={tx("Условия")} hint={tx("Например: «будни до 16:00», «с 22:00 до 08:00»")}><textarea className="cb-textarea" rows={3} value={edit.conditions} onChange={(e) => setEdit({ ...edit, conditions: e.target.value })} /></Field>
           <Btn variant="ink" className="justify-self-start" onClick={() => crud.save(edit, () => setEdit(null))} loading={crud.saving} testId="tariff-save-btn">{tx("Сохранить")}</Btn>
         </>}
@@ -70,7 +74,7 @@ export function TariffsPage() {
 }
 
 const DAYS: [string, string][] = [["mon", tx("Понедельник")], ["tue", tx("Вторник")], ["wed", tx("Среда")], ["thu", tx("Четверг")], ["fri", tx("Пятница")], ["sat", tx("Суббота")], ["sun", tx("Воскресенье")]];
-const TZ = ["Europe/Kaliningrad", "Europe/Moscow", "Europe/Samara", "Asia/Yekaterinburg", "Asia/Omsk", "Asia/Novosibirsk", "Asia/Krasnoyarsk", "Asia/Irkutsk", "Asia/Vladivostok", "Asia/Almaty", "Asia/Tashkent", "Europe/Minsk", "Europe/Kyiv", "Asia/Tbilisi", "Asia/Yerevan", "Asia/Baku"];
+const TZ = ["Europe/Vilnius", "Europe/Riga", "Europe/Tallinn", "Europe/Warsaw", "Europe/Berlin", "Europe/London", "Europe/Kaliningrad", "Europe/Moscow", "Europe/Samara", "Asia/Yekaterinburg", "Asia/Omsk", "Asia/Novosibirsk", "Asia/Krasnoyarsk", "Asia/Irkutsk", "Asia/Vladivostok", "Asia/Almaty", "Asia/Tashkent", "Europe/Minsk", "Europe/Kyiv", "Asia/Tbilisi", "Asia/Yerevan", "Asia/Baku"];
 
 export function BookingSettingsPage() {
   const cats = useGet<any[]>(["categories"], "/categories");

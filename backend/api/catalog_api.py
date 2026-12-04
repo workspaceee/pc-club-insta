@@ -2,7 +2,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from api.deps import actor_of, admin_only, staff
 from core.audit import audit
@@ -29,8 +29,24 @@ class TariffIn(BaseModel):
     unit: str = "hour"  # hour | package | session | item
     duration_minutes: Optional[int] = None
     conditions: str = ""
+    time_from: str = ""  # HH:MM — the tariff applies only from this time of day (empty = any time)
+    time_to: str = ""    # HH:MM — until this time; earlier than time_from = past midnight (15:00–06:00)
     active: bool = True
     sort: int = 0
+
+    @field_validator("time_from", "time_to")
+    @classmethod
+    def _hhmm(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            return ""
+        try:
+            h, m = v.split(":")
+            if not (0 <= int(h) <= 24 and 0 <= int(m) < 60):
+                raise ValueError
+        except ValueError:
+            raise ValueError("Время в формате ЧЧ:ММ")
+        return f"{int(h) % 24:02d}:{int(m):02d}"
 
 
 @router.get("/categories")

@@ -630,5 +630,9 @@
  "← Все диалоги": "← All conversations",
  " (другой аккаунт {0})": " (another account {0})",
  "Язык панели": "Panel language",
- "{0} · 1 место": "{0} · 1 seat"
+ "{0} · 1 место": "{0} · 1 seat",
+ "Действует с": "Valid from",
+ "до": "until",
+ "Пусто — в любое время": "Empty — any time",
+ "Раньше начала — значит после полуночи (15:00–06:00)": "Earlier than start means past midnight (15:00–06:00)"
 }

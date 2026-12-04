@@ -215,7 +215,7 @@ async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, t
 
     cat = cat_ids[merged["category"]]
     qty, dur = int(merged["quantity"]), int(merged["duration_minutes"])
-    total = bk.estimate_total(cat["id"], qty, dur, tariffs)
+    total = bk.estimate_total(cat["id"], qty, dur, tariffs, f"{merged.get('date')}T{merged.get('start_time')}")
     if qty > int(risk.get("max_quantity", 999)):
         return Outcome("handoff", reason=f"Крупная бронь: {qty} мест (лимит {risk.get('max_quantity')})", code="limit_quantity")
     if dur > int(risk.get("max_duration_minutes", 99999)):
@@ -298,7 +298,7 @@ async def _late(conv, result, active, rules, templates, tariffs, now_local) -> O
     if rules.get("late_policy", "shift") == "shift" and left >= int(rules.get("min_duration_minutes", 30)):
         upd = {"start_local": bk.fmt(new_start), "duration_minutes": left, "original_start_local": b.get("original_start_local") or b["start_local"],
                "late_eta": bk.fmt(eta), "updated_at": now_utc()}
-        total = bk.estimate_total(b["category_id"], b["quantity"], left, tariffs)
+        total = bk.estimate_total(b["category_id"], b["quantity"], left, tariffs, bk.fmt(new_start))
         if total is not None:
             upd["estimated_total"] = total
         # shrinking an interval inside the old one can never exceed capacity, so no availability re-check is needed

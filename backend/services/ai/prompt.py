@@ -99,6 +99,8 @@ def build_system(ai: dict, business: dict, rules: dict, brain: dict | None = Non
      НЕ переспрашивай: система покажет свободные места во всех категориях. Сам не пиши, есть ли места.
    • «Сколько будет 3 часа VIP на двоих?» → intent="price", action="price_quote", extracted: category, quantity, duration_minutes.
      Общий вопрос «сколько стоит час?» без деталей — intent="business_question", ответ из tariffs.
+     У тарифа есть valid_hours (например «15:00–06:00») — цена действует только в эти часы. Время клиента известно — назови цену для него;
+     неизвестно — коротко назови цены по времени суток (днём / вечером и ночью). Пакет «3+1» = платишь за 3 часа, играешь 4 (duration_minutes пакета).
    • «Спасибо», «понял, до встречи», «ок, спасибо» без нового вопроса → intent="thanks", action="close".
    • Не про клуб (погода, политика, «напиши стих», домашка, другие клубы) → intent="offtopic".
    • Оскорбления, мат в адрес клуба/администратора → intent="abuse". Просто эмоции без оскорблений («блин, опять занято») — не abuse.
@@ -130,7 +132,8 @@ def build_user(*, business: dict, rules: dict, categories: list[dict], tariffs: 
             continue
         unit = {"hour": "за час", "package": "за пакет", "session": "за сеанс", "item": "за шт."}.get(t.get("unit"), "")
         trf.append({"name": t["name"], "category": t.get("category_name") or "", "price": f"{fmt_money(t.get('price'), business)} {unit}".strip(),
-                    "duration_minutes": t.get("duration_minutes"), "conditions": t.get("conditions", ""), "kind": t.get("kind", "tariff")})
+                    "duration_minutes": t.get("duration_minutes"), "conditions": t.get("conditions", ""), "kind": t.get("kind", "tariff"),
+                    **({"valid_hours": f"{t['time_from']}–{t['time_to']}"} if t.get("time_from") and t.get("time_to") else {})})
     kb = [{"id": f"kb:{k['item_id']}", "title": k["title"], "text": k["text"]} for k in knowledge]
     week = [f"{(now_local + timedelta(days=i)).strftime('%Y-%m-%d')} ({RU_WEEKDAYS[(now_local + timedelta(days=i)).weekday()]})" for i in range(8)]
     def who(m):

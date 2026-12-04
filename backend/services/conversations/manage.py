@@ -222,7 +222,10 @@ def price_quote(result, draft: dict, categories: list[dict], tariffs: list[dict]
     qty = ext.quantity or draft.get("quantity") or 1
     if not cat or not dur:
         return None  # not enough to calculate — the model answers from the tariff list (guarded)
-    total = bk.estimate_total(cat["id"], int(qty), int(dur), tariffs)
+    date = ext.date or draft.get("date")
+    stime = ext.start_time or draft.get("start_time")
+    start = f"{date}T{stime}" if date and stime else None
+    total = bk.estimate_total(cat["id"], int(qty), int(dur), tariffs, start)
     if not total:
         return None
     return Outcome("reply", code="price_quote", text=render(templates.get("price_quote"), category=cat["name"], quantity=qty,
