@@ -81,7 +81,8 @@ async def _tell_client(b: dict, decision: str, base: str) -> None:
     if decision == "confirm":
         lang = receipt.lang_code(await language.client_language_name(conv))
         await db.reservations.update_one({"id": b["id"]}, {"$set": {"receipt_lang": lang, "receipt_state": "sent", "receipt_sent": True}})
-        text = render(templates.get("booking_staff_confirmed"), **fmt)
+        # by default the client gets ONLY the receipt picture; an owner-written caption is sent with it if set
+        text = render(templates.get("booking_staff_confirmed"), **fmt) if (templates.get("booking_staff_confirmed") or "").strip() else ""
         await cs.queue_outbound(conv, text, sender="system", kind="receipt", dedupe_key=f"receipt:{b['id']}",
                                 meta={"reservation_id": b["id"]},
                                 attachments=[{"type": "image", "url": receipt_url(base, b["receipt_token"]), "kind": "receipt"}])

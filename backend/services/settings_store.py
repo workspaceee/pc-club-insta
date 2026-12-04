@@ -40,6 +40,8 @@ DEFAULTS: dict[str, dict] = {
     "templates": {
         "greeting": "Здравствуйте! Меня зовут {manager_name}, я администратор {club_name}.",
         "handoff": "По этому вопросу мне нужно уточнить информацию у администратора. Я передам ему ваше сообщение, и сотрудник свяжется с вами.",
+        "handoff_group": "Для компании от 5 человек бронь оформляет администратор — я уже передал ему ваш запрос, он скоро напишет сюда 🤝",
+        "handoff_event": "Праздники и мероприятия мы организуем лично — я передал ваш запрос администратору, он скоро напишет сюда и всё обсудит 🎉",
         "reminder": "Напоминаем: {date} в {start} у вас бронь — {category} × {quantity} (до {end}). Если задерживаетесь или планы изменились — просто напишите сюда.",
         "booking_changed": "Мы обновили вашу бронь: {category} × {quantity}, {date} с {start} до {end}. Если что-то не так — напишите сюда.",
         "booking_cancelled": "Ваша бронь {category} × {quantity} на {date} в {start} отменена. Если это ошибка или хотите выбрать другое время — напишите сюда.",
@@ -51,10 +53,10 @@ DEFAULTS: dict[str, dict] = {
         "clarify_date": "На какую дату оформить бронь?",
         "clarify_time": "На какое время вас записать?",
         "clarify_duration": "На сколько часов планируете играть?",
-        "booking_confirmed": "Готово, бронь оформлена: {category} × {quantity}, {date} с {start} до {end}.{total_line} Ждём вас!",
-        "booking_pending": "Заявка принята: {category} × {quantity}, {date} с {start} до {end}.{total_line} Места за вами — администратор подтвердит бронь в ближайшее время, и мы пришлём сюда чек.",
-        "booking_staff_confirmed": "✅ Бронь подтверждена: {category} × {quantity}, {date} с {start} до {end}. Номер брони — {code}. Чек ниже 👇",
-        "booking_staff_cancelled": "К сожалению, бронь {category} × {quantity} на {date} в {start} не подтверждена и отменена.",
+        "booking_confirmed": "Готово, бронь оформлена ✅\n🎮 {category} × {quantity}\n📅 {date}, {start}–{end}{total_row}\n\nЖдём вас!",
+        "booking_pending": "Заявка принята ✅ Места за вами:\n🎮 {category} × {quantity}\n📅 {date}, {start}–{end}{total_row}\n\nАдминистратор подтвердит бронь в ближайшее время — и мы пришлём сюда чек.",
+        "booking_staff_confirmed": "",  # empty: the client gets only the receipt picture
+        "booking_staff_cancelled": "К сожалению, не получилось подтвердить бронь ❌\n🎮 {category} × {quantity}\n📅 {date}, {start}\n\nНапишите, если хотите подобрать другое время — поможем.",
         "booking_unavailable": "На {date} с {start} до {end} в категории «{category}» свободно мест: {free}.{alternatives} Подойдёт ли вам один из вариантов?",
         "booking_invalid": "К сожалению, так забронировать не получится: {reason}. Давайте подберём другое время.",
         "attachment": "Спасибо! Я могу работать только с текстом — напишите, пожалуйста, ваш вопрос словами.",
@@ -123,6 +125,8 @@ DEFAULTS: dict[str, dict] = {
         "guard_contacts": True,             # never send phones / links that are not in the club profile
         "guard_loops": True,                # same AI answer twice in a row -> manager
         "honest_bot": True,                 # "ты бот?" -> honest answer that this is the club assistant
+        "group_handoff": True,              # company of N+ people / birthday / event -> manager, no booking
+        "group_handoff_from": 5,
     },
     "instagram": {
         "app_id": "", "app_secret_enc": "", "verify_token_enc": "", "access_token_enc": "",

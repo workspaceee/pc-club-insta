@@ -49,7 +49,7 @@ export default function Dashboard() {
           </div>
         </Pane>
         <Pane delay={0.15} testId="occupancy">
-          <PaneHead icon={<Gauge />} title={tx("Занято прямо сейчас")} hint={tx("Время клуба: {0}", [fmtClub(d.now_local)])} />
+          <PaneHead icon={<Gauge />} title={tx("Занято прямо сейчас")} hint={tx("Время клуба: {0}", [fmtClub(d.now_local)])} right={<button className="cb-btn cb-btn-sm cb-btn-ghost" onClick={() => nav("/bookings")} data-testid="open-floor-plan">{tx("Планировщик зала")} <ArrowRight size={14} /></button>} />
           <div className="grid gap-3.5">
             {d.occupancy.map((c: any, i: number) => (
               <div key={c.id}>

@@ -84,7 +84,8 @@ async def queue_outbound(conv: dict, text: str, *, sender: str = "ai", kind: str
     await db.messages.insert_one(msg)
     msg.pop("_id", None)
     await db.conversations.update_one({"id": conv["id"]}, {"$set": {
-        "last_message_at": now_utc(), "last_text": text, "last_direction": "out"}})
+        "last_message_at": now_utc(), "last_text": text or ("🧾 Чек брони" if any(a.get("kind") == "receipt" for a in attachments or [])
+                                                            else "[вложение]"), "last_direction": "out"}})
     await enqueue("deliver_message", {"message_id": msg["id"]}, dedupe_key=f"deliver:{msg['id']}", max_attempts=4)
     return msg
 
@@ -115,8 +116,10 @@ async def handoff(conv: dict, *, reason: str, code: str, last_message: str, coll
         "status": WAITING_HUMAN, "handoff": info, "status_changed_at": now_utc(), "status_changed_by": "ai"}})
     await db.messages.update_many({"conversation_id": conv["id"], "processing": "pending"},
                                   {"$set": {"processing": "skipped", "skip_reason": "handoff"}})
-    if notify_client and templates.get("handoff"):
-        await queue_outbound(conv, templates["handoff"], sender="ai", kind="handoff",
+    client_text = templates.get({"group": "handoff_group", "limit_quantity": "handoff_group", "event": "handoff_event"}.get(code, ""), "") \
+        or templates.get("handoff")
+    if notify_client and client_text:
+        await queue_outbound(conv, client_text, sender="ai", kind="handoff",
                              dedupe_key=(dedupe_key and f"{dedupe_key}:handoff"))
     if risk.get("telegram_notify"):
         await enqueue("telegram_notify", {"conversation_id": conv["id"]},

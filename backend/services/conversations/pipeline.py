@@ -74,13 +74,14 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
     if pre:
         trace["rule"] = pre.code
         return pre, trace
+    from services.ai import language
     system = prompt.build_system(ai, business, rules, brain_cfg)
     user = prompt.build_user(business=business, rules=rules, categories=categories, tariffs=tariffs, knowledge=kb,
                              history=history, draft=draft, offered=conv.get("offered"), now_local=now_local, new_messages=texts,
-                             active_bookings=active, language_pref=conv.get("lang_pref") or "")
+                             active_bookings=active, language_pref=conv.get("lang_pref") or "",
+                             language_hint=language.prompt_hint(ai, conv))
     t0 = time.time()
     result, raw, err = await _call_model(ai, system, user)
-    outcome = None
     trace.update({"model": ai["llm"].get("model"), "provider": ai["llm"].get("provider"), "latency_ms": int((time.time() - t0) * 1000),
                   "raw": raw[:4000], "knowledge": [{"item_id": k["item_id"], "title": k["title"], "score": k["score"]} for k in kb],
                   "error": err})
@@ -89,7 +90,7 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
             return Outcome("handoff", reason=f"AI не ответил: {err}", code="ai_error"), trace
         return Outcome("skip", reason=err, code="ai_error"), trace
     trace["result"] = result.model_dump()
-    from services.ai import language
+    trace["language"] = {k: conv.get(k) for k in ("client_lang", "reply_lang", "lang_pref")}
     await language.remember_model_language(conv, result.reply_language, result.language_request)
     threshold = float(risk.get("confidence_threshold", 0.7))
     clar = int(conv.get("clarify_count", 0))
@@ -204,6 +205,9 @@ async def _booking(conv, result, draft, ext, categories, tariffs, rules, risk, t
         clar = 0
         upd["clarify_count"] = 0
     await db.conversations.update_one({"id": conv["id"]}, {"$set": upd})
+    if merged.get("quantity") and int(merged["quantity"]) > int(risk.get("max_quantity", 999)):
+        # a big company is handed over at once — no need to ask the remaining details first
+        return Outcome("handoff", reason=f"Крупная бронь: {merged['quantity']} мест (лимит {risk.get('max_quantity')})", code="limit_quantity")
     missing = [f for f in FIELDS if merged.get(f) in (None, "")]
     if missing:
         if clar >= max_clar and hand_on.get("ambiguous", True):
@@ -360,8 +364,9 @@ async def _booking_failed(e, conv, cat, qty, start, end, merged, rules, categori
 async def _booking_done(booking, conv, cat, qty, start, end, merged, business, templates, replaced) -> Outcome:
     total_line = f" Ориентировочная стоимость: {fmt_money(booking['estimated_total'], business)}." if booking.get("estimated_total") else ""
     tpl = templates.get("booking_confirmed") if booking["status"] == "confirmed" else templates.get("booking_pending")
+    total_row = f"\n💶 Ориентировочно: {fmt_money(booking['estimated_total'], business)}" if booking.get("estimated_total") else ""
     text = render(tpl, category=cat["name"], quantity=qty, date=ru_date(merged["date"]), start=start[11:16],
-                  end=end[11:16], total_line=total_line)
+                  end=end[11:16], total_line=total_line, total_row=total_row)
     if replaced:
         b = replaced[0]
         text = f"Предыдущую бронь ({b['category_name']} × {b['quantity']}, {b['start_local'][11:16]}–{b['end_local'][11:16]}) отменил. {text}"

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Bell, Bot, CalendarCheck, UserRound } from "lucide-react";
+import { Bell, Bot, CalendarCheck, ReceiptText, UserRound } from "lucide-react";
 import { BOOKING_STATUS, Chip } from "@/components/corbel/ui";
 import { API, fmtTime, localDT } from "@/lib/api";
 
@@ -8,6 +8,8 @@ export const receiptSrc = (url: string) => { const i = url.indexOf("/api/receipt
 
 import { tx } from "@/lib/i18n";
 const KIND: Record<string, string> = { reminder: tx("Напоминание"), reply: tx("Ответ"), clarify: tx("Уточнение"), booking: tx("Бронь"), unavailable: tx("Нет мест"), handoff: tx("Передача"), manual: tx("Вручную"), booking_update: tx("Изменение брони"), late_ok: tx("Опоздание"), late_shifted: tx("Сдвиг брони"), late_ask: tx("Опоздание"), greeting: tx("Приветствие"), attachment: tx("Вложение"), invalid: tx("Бронь невозможна"), pending: tx("Бронь ожидает"), receipt: tx("Чек брони") };
+/** Pictures of a message (receipt tickets and images from Instagram). */
+const images = (m: any) => (m.attachments || []).filter((a: any) => a.type === "image" && a.url);
 const STATE: Record<string, string> = { queued: tx("в очереди"), sending: tx("отправка…"), sent: tx("отправлено"), failed: tx("не отправлено"), cancelled: tx("отменено") };
 
 export function Thread({ messages, typing }: { messages: any[]; typing?: boolean }) {
@@ -19,10 +21,13 @@ export function Thread({ messages, typing }: { messages: any[]; typing?: boolean
         const out = m.direction === "out";
         return (
           <div key={m.id} className={`flex flex-col ${out ? "items-end" : "items-start"}`} data-testid={`msg-${m.direction}`}>
-            <div className={`cb-bubble ${out ? (m.sender === "human" ? "human" : "out") : "in"}`}>{m.text || (!m.attachments?.length && <i className="opacity-70">{tx("[вложение]")}</i>)}</div>
-            {(m.attachments || []).filter((a: any) => a.type === "image" && a.url).map((a: any, i: number) => (
-              <a key={i} href={receiptSrc(a.url)} target="_blank" rel="noreferrer" className="mt-1.5 block w-[220px] overflow-hidden rounded-[16px] shadow-[0_0_0_1px_var(--cb-line)] transition-transform hover:scale-[1.02]" data-testid="msg-image">
-                <img src={receiptSrc(a.url)} alt={tx("Чек брони")} className="block h-auto w-full" loading="lazy" />
+            {(m.text || !images(m).length) && (
+              <div className={`cb-bubble ${out ? (m.sender === "human" ? "human" : "out") : "in"}`}>{m.text || <i className="opacity-70">{tx("[вложение]")}</i>}</div>
+            )}
+            {images(m).map((a: any, i: number) => (
+              <a key={i} href={receiptSrc(a.url)} target="_blank" rel="noreferrer" className={`${m.text ? "mt-1.5" : ""} block w-[200px] overflow-hidden rounded-[16px] bg-[var(--cb-surface-2)] shadow-[0_0_0_1px_var(--cb-line)] transition-transform hover:scale-[1.02]`} data-testid={a.kind === "receipt" ? "msg-receipt" : "msg-image"}>
+                <img src={receiptSrc(a.url)} alt={a.kind === "receipt" ? tx("Чек брони") : tx("Изображение")} className="block h-auto w-full" loading="lazy" />
+                {a.kind === "receipt" && <span className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px] font-semibold"><ReceiptText size={13} />{tx("Чек брони")}</span>}
               </a>
             ))}
             <span className="cb-faint mt-1 flex items-center gap-1.5 px-1 text-[11px]">

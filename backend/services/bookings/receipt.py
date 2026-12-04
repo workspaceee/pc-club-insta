@@ -9,8 +9,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 FONT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "fonts")
 W, H = 1080, 1520
-BG, CARD, INK, MUTED, FAINT = (12, 13, 19), (23, 25, 35), (244, 245, 250), (150, 156, 178), (60, 64, 82)
-A1, A2, OK = (139, 92, 246), (34, 211, 238), (52, 211, 153)
+# Brand palette: red / white / black only (greys are tints of black for secondary text).
+RED, RED_DARK = (225, 29, 42), (170, 14, 26)
+BLACK, WHITE = (10, 10, 10), (255, 255, 255)
+BG, CARD, INK, MUTED, FAINT = BLACK, WHITE, BLACK, (112, 112, 112), (205, 205, 205)
+ON_BG, ON_BG_MUTED = WHITE, (165, 165, 165)
+A1, A2, OK = RED_DARK, RED, RED
 
 L = {
     "en": {"title": "RESERVATION RECEIPT", "ok": "CONFIRMED", "zone": "Zone", "qty": "Seats", "qty_console": "Consoles",
@@ -103,8 +107,8 @@ def render(b: dict, *, club: str, address: str = "", instagram: str = "", money:
     # soft glow + header band
     band = _gradient(W, 10)
     img.paste(band, (0, 0))
-    d.text((80, 92), (club or "Club").upper(), font=_fit(d, (club or "Club").upper(), "ExtraBold", 64, W - 160), fill=INK)
-    d.text((80, 178), t["title"], font=_font("Bold", 28), fill=MUTED)
+    d.text((80, 92), (club or "Club").upper(), font=_fit(d, (club or "Club").upper(), "ExtraBold", 64, W - 160), fill=ON_BG)
+    d.text((80, 178), t["title"], font=_font("Bold", 28), fill=RED)
 
     # ticket card
     x0, y0, x1, y1 = 60, 260, W - 60, H - 170
@@ -113,10 +117,10 @@ def render(b: dict, *, club: str, address: str = "", instagram: str = "", money:
     pill = t["ok"]
     pf = _font("ExtraBold", 30)
     pw = d.textlength(pill, font=pf) + 110
-    d.rounded_rectangle((x0 + 50, y0 + 50, x0 + 50 + pw, y0 + 112), radius=31, fill=(19, 60, 48))
+    d.rounded_rectangle((x0 + 50, y0 + 50, x0 + 50 + pw, y0 + 112), radius=31, fill=RED)
     cx, cy = x0 + 92, y0 + 81  # check mark drawn as lines (fonts may lack the ✓ glyph)
-    d.line((cx - 13, cy, cx - 4, cy + 10, cx + 14, cy - 11), fill=OK, width=6, joint="curve")
-    d.text((x0 + 124, y0 + 63), pill, font=pf, fill=OK)
+    d.line((cx - 13, cy, cx - 4, cy + 10, cx + 14, cy - 11), fill=WHITE, width=6, joint="curve")
+    d.text((x0 + 124, y0 + 63), pill, font=pf, fill=WHITE)
 
     # main line: zone × qty, big time
     zone = b.get("category_name", "")
@@ -149,7 +153,7 @@ def render(b: dict, *, club: str, address: str = "", instagram: str = "", money:
     if guest:
         rows.append((t["guest"], guest))
     rows.append((t["code"], b.get("code") or b["id"][:8].upper()))
-    lf, vf = _font("Regular", 30), _font("Bold", 36)
+    lf = _font("Regular", 30)
     y = py + 50
     for label, value in rows:
         d.text((x0 + 50, y + 4), label, font=lf, fill=MUTED)
@@ -165,7 +169,7 @@ def render(b: dict, *, club: str, address: str = "", instagram: str = "", money:
         if bx + w > x1 - 50:
             break
         if i % 2 == 0:
-            d.rectangle((bx, by, bx + w, by + 70), fill=(205, 208, 222))
+            d.rectangle((bx, by, bx + w, by + 70), fill=BLACK)
         bx += w + 3
 
     # footer
@@ -173,11 +177,11 @@ def render(b: dict, *, club: str, address: str = "", instagram: str = "", money:
     nf = _font("Regular", 27)
     fy = H - 150
     for line in _wrap(d, note, nf, W - 160)[:2]:
-        d.text((80, fy), line, font=nf, fill=MUTED)
+        d.text((80, fy), line, font=nf, fill=ON_BG_MUTED)
         fy += 38
     foot = "  ·  ".join(x for x in (address, instagram) if x)
     if foot:
-        d.text((80, fy + 8), foot, font=_fit(d, foot, "Bold", 27, W - 160), fill=INK)
+        d.text((80, fy + 8), foot, font=_fit(d, foot, "Bold", 27, W - 160), fill=ON_BG)
 
     out = io.BytesIO()
     img.save(out, "PNG", optimize=True)

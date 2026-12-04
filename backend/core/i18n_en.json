@@ -334,5 +334,11 @@
  "Дирхам ОАЭ": "UAE dirham",
  "Клиент {0} раза подряд пишет одно и то же — AI не справляется": "Client wrote the same thing {0} times in a row — AI can't cope",
  "AI назвал сумму «{0}», которой нет в тарифах": "AI quoted an amount \"{0}\" that isn't in the tariffs",
- "AI указал ссылку/аккаунт «{0}», которых нет в профиле": "AI gave a link/account \"{0}\" that isn't in the profile"
+ "AI указал ссылку/аккаунт «{0}», которых нет в профиле": "AI gave a link/account \"{0}\" that isn't in the profile",
+ "Компании и праздники": "Groups and celebrations",
+ "Компания от N человек (в любой зоне, и на PS5), дни рождения, турниры, вечеринки — бронь не создаётся, сразу менеджеру.": "A group of N+ people (any zone, PS5 too), birthdays, tournaments, parties — no booking is created, straight to a manager.",
+ "Людей от": "People from",
+ "хотим прийти впятером": "we want to come as five",
+ "нас 6 человек": "there are 6 of us",
+ "день рождения на 8 человек": "birthday for 8 people"
 }

@@ -306,3 +306,35 @@ async def day_load(date: str, categories: list[dict], step_minutes: int = 60) ->
             cells.append({"time": s[11:16], "used": peak_usage(rs, s, e)})
         out.append({"category_id": c["id"], "name": c["name"], "capacity": c.get("capacity", 0), "cells": cells})
     return out
+
+
+async def floor(at: str, categories: list[dict], soon_minutes: int = 120) -> dict:
+    """Hall planner: who sits where right now (or at `at`, local "YYYY-MM-DDTHH:MM").
+    Pending bookings hold seats exactly like confirmed ones (two clients can never get the same seat)."""
+    at_dt = datetime.strptime(at, FMT)
+    soon = fmt(at_dt + timedelta(minutes=soon_minutes))
+    out, tot_cap, tot_used = [], 0, 0
+    for c in categories:
+        cap = int(c.get("capacity", 0) or 0)
+        live = await db.reservations.find({"category_id": c["id"], "status": {"$in": ACTIVE_STATUSES},
+                                           "start_local": {"$lte": at}, "end_local": {"$gt": at}}, {"_id": 0}).sort("start_local", 1).to_list(500)
+        nxt = await db.reservations.find({"category_id": c["id"], "status": {"$in": ACTIVE_STATUSES},
+                                          "start_local": {"$gt": at, "$lt": soon}}, {"_id": 0}).sort("start_local", 1).to_list(50)
+        confirmed = sum(int(b["quantity"]) for b in live if b["status"] == "confirmed")
+        pending = sum(int(b["quantity"]) for b in live if b["status"] == "pending")
+        used = confirmed + pending
+        frees = sorted({b["end_local"] for b in live})
+
+        def brief(b):
+            cust = b.get("customer") or {}
+            return {"id": b["id"], "status": b["status"], "quantity": b["quantity"], "start": b["start_local"], "end": b["end_local"],
+                    "who": (cust.get("username") and f"@{cust['username']}") or cust.get("name") or "", "code": b.get("code") or "",
+                    "late_eta": b.get("late_eta")}
+        out.append({"category_id": c["id"], "name": c["name"], "kind": c.get("kind", "pc"), "capacity": cap,
+                    "confirmed": confirmed, "pending": pending, "used": min(used, cap) if cap else used,
+                    "free": max(0, cap - used), "overbooked": max(0, used - cap),
+                    "bookings": [brief(b) for b in live], "next": [brief(b) for b in nxt],
+                    "frees_at": frees[0] if frees else None})
+        tot_cap += cap
+        tot_used += min(used, cap) if cap else used
+    return {"at": at, "categories": out, "capacity": tot_cap, "used": tot_used}

@@ -25,6 +25,60 @@ PHONE_RE = re.compile(r"\+?\d[\d\-\s()]{8,}\d")
 LINK_RE = re.compile(r"(?:https?://|www\.)\S+|(?<![\w.])@[a-z0-9_.]{3,}", re.I)
 BOT_RE = re.compile(r"\b(?:ты|вы)\s+(?:бот|робот|нейросеть|ии|ai|чат-?бот)\b|\bэто\s+бот\b|\b(?:с\s+)?ботом\b", re.I)
 
+# --- big groups and celebrations: only a person books them
+_NUM_WORDS = {"пять": 5, "шесть": 6, "семь": 7, "восемь": 8, "девять": 9, "десять": 10, "одиннадцать": 11, "двенадцать": 12,
+              "пятнадцать": 15, "двадцать": 20, "п'ять": 5, "шість": 6, "сім": 7, "вісім": 8, "дев'ять": 9,
+              "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "twelve": 12, "fifteen": 15, "twenty": 20,
+              "penki": 5, "šeši": 6, "septyni": 7, "aštuoni": 8, "devyni": 9, "dešimt": 10,
+              "четыре": 4, "три": 3, "два": 2, "двое": 2, "трое": 3, "четверо": 4, "four": 4, "three": 3, "two": 2}
+_COLLECTIVE = {"пятером": 5, "пятеро": 5, "шестером": 6, "шестеро": 6, "семером": 7, "семеро": 7, "восьмером": 8, "восьмеро": 8,
+               "девятером": 9, "девятеро": 9, "десятером": 10, "десятеро": 10, "п'ятьох": 5, "шістьох": 6,
+               "четверо": 4, "вчетвером": 4, "четвером": 4, "трое": 3, "втроём": 3, "втроем": 3, "двое": 2, "вдвоём": 2, "вдвоем": 2}
+_N = r"(\d{1,3}|" + "|".join(sorted((re.escape(w) for w in _NUM_WORDS), key=len, reverse=True)) + r")"
+_PEOPLE = (r"(?:человек\w*|чел\b|людей|люди|ребят\w*|друз\w*|друг\w*|игрок\w*|парн\w*|пацан\w*|девуш\w*|девчон\w*|персон\w*|гост\w*|"
+           r"осіб|особи|людей|people|persons?|guys|friends|players|of\s+us|ppl|kids|"
+           r"žmon\w*|zmon\w*|draug\w*|asmen\w*|žaidėj\w*|vaik\w*)")
+GROUP_RE = [
+    re.compile(_N + r"\s*(?:-?х\s*)?" + _PEOPLE, re.I),                         # «5 человек», «6 friends», «5 žmonėms»
+    re.compile(r"\b(?:нас(?:\s+будет)?|we\s+are|we're|we\s+will\s+be|we'll\s+be|mūsų\s+bus|mūsų|mes\s+būsime|компани(?:я|ей)\s+из|group\s+of|team\s+of)\s+" + _N + r"\b", re.I),
+    re.compile(r"\bна\s+" + _N + r"\s*(?:человек|чел|персон|людей|гостей)", re.I),
+]
+COLLECTIVE_RE = re.compile(r"(?<![\w'])(?:в|у)?(" + "|".join(sorted(_COLLECTIVE, key=len, reverse=True)) + r")(?![\w'])", re.I)
+EVENT_RE = re.compile(r"д(?:ень|ня|нём|нем|не)\s+рожд|днюх|день\s+народж|birthday|b-?day|gimtadien|vardadien|юбиле|"
+                      r"\bтурнир|tournament|turnyr|корпоратив|corporate|тимбилдинг|team\s*building|выпускн|"
+                      r"мероприят|вечеринк|отпраздн|праздновать|\bparty\b|šventė|šventę|аренд\w*\s+(?:всего\s+)?зал|весь\s+зал|whole\s+club", re.I)
+
+
+def group_size(text: str) -> int | None:
+    """Biggest number of people named in the text («впятером», «нас 6», «for 5 people»), else None."""
+    t = (text or "").lower().replace("ё", "е")
+    found: list[int] = []
+    for rx in GROUP_RE:
+        for m in rx.finditer(t):
+            w = m.group(1)
+            n = int(w) if w.isdigit() else _NUM_WORDS.get(w)
+            if n:
+                found.append(n)
+    for m in COLLECTIVE_RE.finditer(t):
+        found.append(_COLLECTIVE.get(m.group(1).replace("ё", "е"), 0) or _COLLECTIVE.get(m.group(1), 0))
+    found = [n for n in found if 0 < n < 500]
+    return max(found) if found else None
+
+
+def group_rule(texts: list[str], brain: dict) -> Outcome | None:
+    """Company of N+ people (any zone, PS5 too) or a celebration/event -> a person handles it, no booking is created."""
+    if brain.get("group_handoff") is False:
+        return None
+    joined = " ".join(t for t in texts if t)
+    limit = int(brain.get("group_handoff_from", 5) or 0)
+    n = group_size(joined)
+    if limit and n and n >= limit:
+        return Outcome("handoff", code="group", reason=f"Компания из {n} человек — бронь для групп от {limit} оформляет администратор")
+    m = EVENT_RE.search(joined)
+    if m:
+        return Outcome("handoff", code="event", reason=f"Праздник или мероприятие («{m.group(0).strip()}») — оформляет администратор")
+    return None
+
 
 def norm(text: str) -> str:
     return re.sub(r"[^\w]+", " ", (text or "").lower()).strip()
@@ -49,7 +103,11 @@ def pre_rules(texts: list[str], history: list[dict], conv: dict, active: list[di
             streak += 1
         if cur and streak >= limit:
             return Outcome("handoff", code="repeat", reason=f"Клиент {streak} раза подряд пишет одно и то же — AI не справляется")
-    # 2. pure thanks / goodbye -> short closing answer, no new questions
+    # 2. big company / birthday / event -> staff only (before the model, so no booking is created)
+    grp = group_rule(texts, brain)
+    if grp:
+        return grp
+    # 3. pure thanks / goodbye -> short closing answer, no new questions
     if brain.get("thanks_replies", True) and THANKS_RE.match(joined):
         last_ai = next((m for m in reversed(history) if m.get("direction") == "out"), None)
         if last_ai and (last_ai.get("text") or "").rstrip().endswith("?") and (conv.get("booking_draft") or conv.get("offered")):
@@ -173,6 +231,9 @@ RULEBOOK: list[dict] = [
          "examples": ["у вас грязно", "мне угрожают"]},
         {"title": "Особые запросы", "does": "Мероприятия, турниры, корпоративы, дни рождения, сотрудничество, вакансии, потерянные вещи — если нет в базе знаний.",
          "examples": ["хотим турнир на 20 человек", "я забыл наушники"]},
+        {"title": "Компании и праздники", "does": "Компания от N человек (в любой зоне, и на PS5), дни рождения, турниры, вечеринки — бронь не создаётся, сразу менеджеру.",
+         "setting": "group_handoff", "number": "group_handoff_from", "number_label": "Людей от",
+         "examples": ["хотим прийти впятером", "нас 6 человек", "день рождения на 8 человек"]},
         {"title": "Просьба позвать человека", "does": "Сразу передаёт, AI в этом диалоге молчит, пока менеджер не вернёт его.",
          "examples": ["позовите администратора"]},
     ]},

@@ -142,11 +142,13 @@ AI = {
 }
 
 TEMPLATES = {
-    "booking_pending": "Места за вами ✅ {category} × {quantity}, {date} с {start} до {end}.{total_line} Администратор подтвердит бронь в ближайшее время — пришлём сюда чек 😉",
-    "booking_staff_confirmed": "✅ Бронь подтверждена! {category} × {quantity}, {date} с {start} до {end}. Номер брони — {code}. Ваш чек 👇",
-    "booking_staff_cancelled": "К сожалению, бронь {category} × {quantity} на {date} в {start} не подтверждена и отменена.",
+    "booking_pending": "Места за вами ✅\n🎮 {category} × {quantity}\n📅 {date}, {start}–{end}{total_row}\n\nАдминистратор подтвердит бронь в ближайшее время — пришлём сюда чек 😉",
+    "booking_staff_confirmed": "",  # only the receipt picture goes to the client
+    "handoff_group": "Для компании от 5 человек бронь оформляет администратор — я уже передал ему ваш запрос, он скоро напишет сюда 🤝",
+    "handoff_event": "Праздники и мероприятия мы организуем лично — я передал ваш запрос администратору, он скоро напишет сюда и всё обсудит 🎉",
+    "booking_staff_cancelled": "К сожалению, не получилось подтвердить бронь ❌\n🎮 {category} × {quantity}\n📅 {date}, {start}\n\nНапишите, если хотите подобрать другое время — поможем 🤝",
     "greeting": "Привет! 🖖 Это IMBA Cyber Club.",
-    "booking_confirmed": "Готово, бронь оформлена: {category} × {quantity}, {date} с {start} до {end}.{total_line} Бронь держим 15 минут — если задерживаетесь, напишите. Ждём вас! 😉",
+    "booking_confirmed": "Готово, бронь оформлена ✅\n🎮 {category} × {quantity}\n📅 {date}, {start}–{end}{total_row}\n\nДержим места 15 минут — если задерживаетесь, напишите. Ждём вас! 😉",
     "clarify_category": "Подскажите, какая зона интересует: {categories}? 😉",
 }
 

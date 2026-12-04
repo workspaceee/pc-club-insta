@@ -78,6 +78,20 @@ async def day_load(date: str, _=Depends(staff)):
     return await bk.day_load(date, cats)
 
 
+@router.get("/floor")
+async def hall_floor(at: str = "", _=Depends(staff)):
+    """Hall planner: occupancy of every zone at a moment (default — club time now)."""
+    rules = await settings_store.get("booking_rules")
+    now = bk.fmt(bk.club_now(rules.get("timezone", "Europe/Moscow")))
+    if at:
+        try:
+            at = bk.fmt(datetime.strptime(at[:16], bk.FMT))
+        except ValueError:
+            raise HTTPException(422, "Неверная дата или время")
+    cats = await db.resource_categories.find({"active": True, "deleted": {"$ne": True}}, {"_id": 0}).sort("sort", 1).to_list(100)
+    return {**await bk.floor(at or now, cats), "now": now}
+
+
 @router.post("")
 async def create_booking(body: BookingIn, member=Depends(staff)):
     cat = await _category(body.category_id)

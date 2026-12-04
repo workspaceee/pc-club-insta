@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Bell, CalendarClock, CalendarDays, CalendarPlus, CalendarX2, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, Flame, Instagram, Pencil, ReceiptText, Search, UserRound, Wallet, X } from "lucide-react";
 import { BOOKING_STATUS, bookingState, Btn, Chip, Empty, Field, Group, Loading, Pane, PaneHead, PillTabs, Sheet, Stat, Stagger, StaggerItem, Switch, TimeField, confirmDialog } from "@/components/corbel/ui";
 import { useMoney } from "@/lib/money";
+import FloorPlan from "@/components/bookings/FloorPlan";
 import { API, errText, fmtDateTime, ruDate, todayISO, useApi, useGet, useSend } from "@/lib/api";
 
 import { LOCALE, tx } from "@/lib/i18n";
@@ -26,7 +27,7 @@ function DateField({ value, onChange, testId, className = "" }: { value: string;
 }
 const durLabel = (m: number) => (m % 60 ? tx("{0} ч {1} мин", [Math.floor(m / 60), m % 60]) : tx("{0} ч", [m / 60]));
 const who = (b: any) => { const n = b.customer?.name, u = b.customer?.username; return n && u ? `${n} · @${u}` : n || (u ? `@${u}` : tx("Без имени")); };
-const INVALIDATE = [["bookings"], ["day-load"], ["dashboard"]];
+const INVALIDATE = [["bookings"], ["day-load"], ["dashboard"], ["floor"]];
 
 /* ── create / edit sheet ───────────────────────────────────────── */
 function BookingSheet({ booking, onClose, cats, date, clubNow }: { booking: any | null; onClose: () => void; cats: any[]; date: string; clubNow: string }) {
@@ -241,6 +242,8 @@ export default function Bookings() {
         <Stat icon={<Wallet size={12} />} label={tx("Ожидаемая выручка")} value={money(sum)} sub={tx("по тарифам категорий")} testId="stat-sum" />
         <Stat icon={<Flame size={12} />} label={tx("Опоздания")} value={act.filter((b) => b.late_eta).length} sub={tx("напоминаний: {0}", [act.filter((b) => b.reminder_state === "sent").length])} testId="stat-late" />
       </div>
+
+      <FloorPlan date={date} clubNow={clubNow} onOpen={(id) => { const b = all.find((x) => x.id === id) || (upcomingQ.data || []).find((x) => x.id === id); if (b) setSheet(b); }} />
 
       <Pane testId="day-load" delay={0.04}>
         <PaneHead icon={<Clock />} title={tx("Загрузка по часам")} hint={tx("Пиковая занятость категории внутри часа. Нажмите на строку — покажем брони только этой категории.")}

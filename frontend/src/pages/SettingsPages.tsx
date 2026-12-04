@@ -155,6 +155,8 @@ const TPL_GROUPS: { title: string; hint: string; icon: React.ReactNode; items: T
   { title: tx("Общение"), hint: tx("Приветствие, передача менеджеру и вложения"), icon: <MessagesSquare />, items: [
     ["greeting", tx("Приветствие"), "{manager_name}, {club_name}"],
     ["handoff", tx("Передача менеджеру"), tx("Отправляется клиенту при любой передаче")],
+    ["handoff_group", tx("Передача: компания от 5 человек"), tx("Вместо общего текста передачи, когда компания большая")],
+    ["handoff_event", tx("Передача: праздник или мероприятие"), tx("Дни рождения, турниры, вечеринки")],
     ["attachment", tx("Вложение без текста"), ""],
   ] },
   { title: tx("Уточнения"), hint: tx("Вопросы, когда для брони чего-то не хватает"), icon: <MessageCircleQuestion />, items: [
@@ -162,9 +164,9 @@ const TPL_GROUPS: { title: string; hint: string; icon: React.ReactNode; items: T
     ["clarify_date", tx("Дата"), ""], ["clarify_time", tx("Время"), ""], ["clarify_duration", tx("Длительность"), ""],
   ] },
   { title: tx("Бронирование"), hint: tx("Подтверждение, отказ и изменения брони из панели"), icon: <CalendarCheck />, items: [
-    ["booking_confirmed", tx("Бронь подтверждена сразу (без администратора)"), "{category} {quantity} {date} {start} {end} {total_line}"],
-    ["booking_pending", tx("Заявка принята, ждёт администратора"), "{category} {quantity} {date} {start} {end} {total_line}"],
-    ["booking_staff_confirmed", tx("Администратор подтвердил — к сообщению прикладывается чек"), "{category} {quantity} {date} {start} {end} {code}"],
+    ["booking_confirmed", tx("Бронь подтверждена сразу (без администратора)"), "{category} {quantity} {date} {start} {end} {total_row} {total_line}"],
+    ["booking_pending", tx("Заявка принята, ждёт администратора"), "{category} {quantity} {date} {start} {end} {total_row} {total_line}"],
+    ["booking_staff_confirmed", tx("Подпись к чеку (пусто — клиент получает только картинку чека)"), "{category} {quantity} {date} {start} {end} {code}"],
     ["booking_staff_cancelled", tx("Администратор отклонил заявку"), "{category} {quantity} {date} {start} {end}"],
     ["booking_unavailable", tx("Недостаточно мест"), "{free} {alternatives} {category} {date} {start} {end}"],
     ["booking_invalid", tx("Бронь невозможна"), "{reason}"],

@@ -57,7 +57,7 @@ async def deliver_message(payload: dict):
         raise Permanent("Вне 24-часового окна переписки Instagram")
     await db.messages.update_one({"id": msg["id"]}, {"$set": {"state": "sending", "sending_at": now_utc()}})
     ext_ids = list(msg.get("external_ids") or [])
-    parts = ig.split_text(msg["text"])
+    parts = ig.split_text(msg["text"]) if (msg.get("text") or "").strip() else []  # a receipt may be a picture only
     for i, part in enumerate(parts):
         if i < len(ext_ids):
             continue  # part already sent on a previous attempt

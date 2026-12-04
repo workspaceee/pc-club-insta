@@ -1,0 +1,25 @@
+{
+  "summary": "Verified language/group unit tests (51 pass), staff-decision Telegram scenario (ALL PASS), floor planner API (+422 on bad 'at'), pending seats block bookings (409), receipt PNG endpoint, and UI: login, dashboard->planner button, /bookings floor plan (zones, seats, time select, Сейчас, seat click opens edit sheet, no overflow at 390px), conversations receipt image card, Settings templates/brain (group_handoff toggle + number saved & restored), admin routes, test-chat group handoff with no booking created. All TEST_ bookings cancelled.",
+  "backend_issues": {"critical_bugs": [], "flaky_endpoints": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "passed_tests": [
+    "pytest tests/test_language_group_unit.py: 51 passed",
+    "scenario_staff_decision.py: ALL PASS",
+    "GET /api/bookings/floor (auth required 401, at=invalid -> 422, per-category counts correct for pending/confirmed)",
+    "POST /api/bookings over PS5 capacity with pending seats -> 409",
+    "GET /api/receipts/{token}.png -> 200 image/png (404 for unknown)",
+    "Clerk login with 424242 code",
+    "Dashboard open-floor-plan -> /bookings",
+    "Floor plan: 3 zones, 32 seats, floor-time select, floor-now resets to Сейчас, occupied seat opens edit sheet, mobile 390 no horizontal overflow",
+    "Conversations: msg-receipt image card 1080x1520 loaded, 'Чек брони' caption, no [вложение]",
+    "Settings templates handoff_group/handoff_event present; Brain group_handoff toggle + num (5) save and persist",
+    "/users, /settings/business, /audit accessible for admin",
+    "Test chat group message -> group handoff text, no booking created (booking count unchanged)"
+  ],
+  "test_report_links": [],
+  "action_item_for_main_agent": "",
+  "updated_files": [],
+  "success_percentage": "backend: 100%, frontend: 100%",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

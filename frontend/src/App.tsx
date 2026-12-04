@@ -35,6 +35,11 @@ function Pending() {
   );
 }
 
+/** Admin-only page: managers are sent back to the dashboard. */
+function AdminRoute({ admin, children }: { admin: boolean; children: React.ReactElement }) {
+  return admin ? children : <Navigate to="/" replace />;
+}
+
 function Panel() {
   const me = useGet<any>(["me"], "/me");
   if (me.isLoading) return <Loading />;
@@ -42,7 +47,6 @@ function Panel() {
   const role = me.data.role;
   if (role === "pending") return <Pending />;
   const admin = role === "admin";
-  const A = (el: React.ReactElement) => (admin ? el : <Navigate to="/" replace />);
   return (
     <Shell role={role}>
       <Routes>
@@ -51,18 +55,18 @@ function Panel() {
         <Route path="/conversations/:id" element={<Conversations />} />
         <Route path="/test-chat" element={<TestChat />} />
         <Route path="/bookings" element={<Bookings />} />
-        <Route path="/settings/business" element={A(<BusinessPage />)} />
-        <Route path="/settings/ai" element={A(<AIPage />)} />
-        <Route path="/settings/brain" element={A(<BrainPage />)} />
-        <Route path="/settings/knowledge" element={A(<Knowledge />)} />
-        <Route path="/settings/templates" element={A(<TemplatesPage />)} />
-        <Route path="/settings/tariffs" element={A(<TariffsPage />)} />
-        <Route path="/settings/booking" element={A(<BookingSettingsPage />)} />
-        <Route path="/settings/risk" element={A(<RiskPage />)} />
-        <Route path="/settings/instagram" element={A(<InstagramPage />)} />
-        <Route path="/settings/telegram" element={A(<TelegramPage />)} />
-        <Route path="/audit" element={A(<AuditPage />)} />
-        <Route path="/users" element={A(<UsersPage />)} />
+        <Route path="/settings/business" element={<AdminRoute admin={admin}><BusinessPage /></AdminRoute>} />
+        <Route path="/settings/ai" element={<AdminRoute admin={admin}><AIPage /></AdminRoute>} />
+        <Route path="/settings/brain" element={<AdminRoute admin={admin}><BrainPage /></AdminRoute>} />
+        <Route path="/settings/knowledge" element={<AdminRoute admin={admin}><Knowledge /></AdminRoute>} />
+        <Route path="/settings/templates" element={<AdminRoute admin={admin}><TemplatesPage /></AdminRoute>} />
+        <Route path="/settings/tariffs" element={<AdminRoute admin={admin}><TariffsPage /></AdminRoute>} />
+        <Route path="/settings/booking" element={<AdminRoute admin={admin}><BookingSettingsPage /></AdminRoute>} />
+        <Route path="/settings/risk" element={<AdminRoute admin={admin}><RiskPage /></AdminRoute>} />
+        <Route path="/settings/instagram" element={<AdminRoute admin={admin}><InstagramPage /></AdminRoute>} />
+        <Route path="/settings/telegram" element={<AdminRoute admin={admin}><TelegramPage /></AdminRoute>} />
+        <Route path="/audit" element={<AdminRoute admin={admin}><AuditPage /></AdminRoute>} />
+        <Route path="/users" element={<AdminRoute admin={admin}><UsersPage /></AdminRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>
