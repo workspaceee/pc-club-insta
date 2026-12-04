@@ -121,9 +121,12 @@ export const CONV_STATUS: Record<string, { label: string; tone: "up" | "down" | 
   HUMAN_ACTIVE: { label: tx("У менеджера"), tone: "warn" },
 };
 export const BOOKING_STATUS: Record<string, { label: string; tone: "" | "up" | "down" | "warn" | "sea" }> = {
-  pending: { label: tx("Ожидает"), tone: "warn" }, confirmed: { label: tx("Подтверждена"), tone: "up" },
+  pending: { label: tx("Ждёт подтверждения"), tone: "warn" }, confirmed: { label: tx("Активна"), tone: "up" },
   cancelled: { label: tx("Отменена"), tone: "down" }, completed: { label: tx("Завершена"), tone: "sea" },
 };
+/** Status for display: a confirmed booking whose time is over shows as "Прошла" (club local time "YYYY-MM-DDTHH:MM"). */
+export const bookingState = (b: any, nowLocal?: string) =>
+  b.status === "confirmed" && nowLocal && b.end_local <= nowLocal ? { label: tx("Прошла"), tone: "sea" as const } : BOOKING_STATUS[b.status] || { label: b.status, tone: "" as const };
 
 export function PillTabs<T extends string>({ items, value, onSelect, variant = "ink", label, layoutId }: { items: { id: T; label: string; count?: number }[]; value: T | null; onSelect: (v: T) => void; variant?: "ink" | "glass"; label: string; layoutId: string }) {
   const ink = variant === "ink";

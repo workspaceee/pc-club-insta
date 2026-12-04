@@ -64,6 +64,11 @@ async def deliver_message(payload: dict):
         res = await ig.send_text(s["ig_user_id"], token, conv["customer"]["external_id"], part, s.get("api_host"))
         ext_ids.append(res.get("message_id") or "")
         await db.messages.update_one({"id": msg["id"]}, {"$set": {"external_ids": ext_ids}})
+    for att in msg.get("attachments") or []:
+        if att.get("type") == "image" and att.get("url") and not att.get("sent"):
+            await ig.send_image(s["ig_user_id"], token, conv["customer"]["external_id"], att["url"], s.get("api_host"))
+            att["sent"] = True
+            await db.messages.update_one({"id": msg["id"]}, {"$set": {"attachments": msg["attachments"]}})
     await db.messages.update_one({"id": msg["id"]}, {"$set": {"state": "sent", "sent_at": now_utc(), "external_id": ext_ids[0] if ext_ids else None}})
     await settings_store.set_fields("instagram", {"last_send_at": now_utc(), "last_error": ""})
 
@@ -80,10 +85,12 @@ async def telegram_notify(payload: dict):
         return
     business = await settings_store.get("business")
     h = conv["handoff"]
+    base = s.get("public_base") or ""
     text = tg.handoff_text(club=business.get("club_name") or business.get("business_name"), customer=conv.get("customer") or {},
-                           conversation_id=conv["id"], channel=conv["channel"], last_message=h.get("last_message") or "",
-                           reason=h.get("reason") or "", collected=h.get("collected") or {},
-                           status=cs.STATUS_RU.get(conv["status"], conv["status"]))
+                           conversation_id=conv["id"], channel=CHANNEL.get(conv["channel"], conv["channel"]),
+                           last_message=h.get("last_message") or "", reason=h.get("reason") or "", collected=h.get("collected") or {},
+                           status=cs.STATUS_RU.get(conv["status"], conv["status"]), lang=s.get("language") or "en",
+                           code=h.get("code") or "", panel_url=f"{base}/conversations/{conv['id']}" if base else "")
     try:
         await tg.send(token, s["chat_id"], text)
     except tg.TelegramError as exc:
@@ -91,6 +98,49 @@ async def telegram_notify(payload: dict):
         await settings_store.set_fields("telegram", {"last_error": str(exc)[:300]})
         raise
     await db.conversations.update_one({"id": conv["id"]}, {"$set": {"handoff.telegram": "sent", "handoff.telegram_at": now_utc()}})
+
+
+CHANNEL = {"instagram": "Instagram", "simulator": "Test chat"}
+
+
+@task("telegram_booking")
+async def telegram_booking(payload: dict):
+    """Booking card for staff: new/changed → new message with Confirm/Cancel; update → edit the existing card."""
+    from services.bookings import service as bk
+    from core.money import fmt_money
+    from services.telegram import cards
+    b = await db.reservations.find_one({"id": payload["reservation_id"]}, {"_id": 0})
+    if not b:
+        return
+    s = await settings_store.get("telegram")
+    token = decrypt(s.get("bot_token_enc"))
+    if not token or not s.get("chat_id") or not s.get("enabled", True):
+        await db.reservations.update_one({"id": b["id"]}, {"$set": {"tg_state": "not_configured"}})
+        return
+    kind = payload.get("kind") or "new"
+    cat = await db.resource_categories.find_one({"id": b["category_id"]}, {"_id": 0}) or {}
+    used = None
+    if cat.get("capacity"):
+        free = await bk.availability(cat, b["start_local"], b["end_local"])
+        used = int(cat["capacity"]) - free
+    conv = await db.conversations.find_one({"id": b.get("conversation_id")}, {"_id": 0}) if b.get("conversation_id") else None
+    base = s.get("public_base") or ""
+    text = cards.booking_card({**b, "capacity": cat.get("capacity")}, lang=s.get("language") or "en",
+                              kind=b.get("tg_kind") or "new", channel=CHANNEL.get((conv or {}).get("channel"), "Panel"),
+                              last_message=b.get("tg_last_message") or "", used=used, money=fmt_money(b["estimated_total"], await settings_store.get("business")) if b.get("estimated_total") else "",
+                              panel_url=f"{base}/conversations/{b['conversation_id']}" if base and b.get("conversation_id") else "")
+    buttons = cards.booking_buttons(b["id"]) if b["status"] == "pending" else None
+    try:
+        if kind == "update" and b.get("tg_message_id") and str(b.get("tg_chat_id")) == str(s["chat_id"]):
+            await tg.edit(token, s["chat_id"], int(b["tg_message_id"]), text, buttons)
+        else:
+            res = await tg.send(token, s["chat_id"], text, buttons)
+            await db.reservations.update_one({"id": b["id"]}, {"$set": {"tg_message_id": res.get("message_id"), "tg_chat_id": str(s["chat_id"])}})
+    except tg.TelegramError as exc:
+        await db.reservations.update_one({"id": b["id"]}, {"$set": {"tg_state": "error"}})
+        await settings_store.set_fields("telegram", {"last_error": str(exc)[:300]})
+        raise
+    await db.reservations.update_one({"id": b["id"]}, {"$set": {"tg_state": "sent"}})
 
 
 @periodic(6 * 3600)

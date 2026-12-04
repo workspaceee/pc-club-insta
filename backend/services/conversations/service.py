@@ -67,7 +67,7 @@ async def store_inbound(conv: dict, *, text: str | None, external_id: str | None
 
 
 async def queue_outbound(conv: dict, text: str, *, sender: str = "ai", kind: str = "reply",
-                         dedupe_key: str | None = None, meta: dict | None = None) -> dict:
+                         dedupe_key: str | None = None, meta: dict | None = None, attachments: list | None = None) -> dict:
     """Create the outbound record and a delivery job (idempotent by dedupe_key)."""
     if dedupe_key:
         existing = await db.messages.find_one({"dedupe_key": dedupe_key}, {"_id": 0})
@@ -77,7 +77,8 @@ async def queue_outbound(conv: dict, text: str, *, sender: str = "ai", kind: str
         from services.ai import language
         text = await language.localize(conv, text)
     msg = {"id": new_id(), "conversation_id": conv["id"], "direction": "out", "sender": sender, "kind": kind,
-           "text": text, "state": "queued", "processing": "n/a", "meta": meta or {}, "created_at": now_utc()}
+           "text": text, "state": "queued", "processing": "n/a", "meta": meta or {}, "attachments": attachments or [],
+           "created_at": now_utc()}
     if dedupe_key:
         msg["dedupe_key"] = dedupe_key
     await db.messages.insert_one(msg)

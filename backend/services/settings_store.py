@@ -52,7 +52,9 @@ DEFAULTS: dict[str, dict] = {
         "clarify_time": "На какое время вас записать?",
         "clarify_duration": "На сколько часов планируете играть?",
         "booking_confirmed": "Готово, бронь оформлена: {category} × {quantity}, {date} с {start} до {end}.{total_line} Ждём вас!",
-        "booking_pending": "Заявка принята: {category} × {quantity}, {date} с {start} до {end}. Администратор подтвердит её в ближайшее время.",
+        "booking_pending": "Заявка принята: {category} × {quantity}, {date} с {start} до {end}.{total_line} Места за вами — администратор подтвердит бронь в ближайшее время, и мы пришлём сюда чек.",
+        "booking_staff_confirmed": "✅ Бронь подтверждена: {category} × {quantity}, {date} с {start} до {end}. Номер брони — {code}. Чек ниже 👇",
+        "booking_staff_cancelled": "К сожалению, бронь {category} × {quantity} на {date} в {start} не подтверждена и отменена.",
         "booking_unavailable": "На {date} с {start} до {end} в категории «{category}» свободно мест: {free}.{alternatives} Подойдёт ли вам один из вариантов?",
         "booking_invalid": "К сожалению, так забронировать не получится: {reason}. Давайте подберём другое время.",
         "attachment": "Спасибо! Я могу работать только с текстом — напишите, пожалуйста, ваш вопрос словами.",
@@ -131,6 +133,8 @@ DEFAULTS: dict[str, dict] = {
     "telegram": {
         "bot_token_enc": "", "chat_id": "", "bot_username": "", "enabled": True,
         "last_test_at": None, "last_error": "",
+        "language": "en",            # language of the staff cards in Telegram: "en" | "ru"
+        "webhook_secret": "", "webhook_url": "", "webhook_error": "", "seen_chats": [],
     },
 }
 

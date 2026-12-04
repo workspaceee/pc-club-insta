@@ -1,7 +1,7 @@
 """Бронирования: список, ручное создание (та же защищённая операция), статусы, загрузка."""
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api.deps import actor_of, staff
@@ -102,12 +102,21 @@ async def create_booking(body: BookingIn, member=Depends(staff)):
 
 
 @router.patch("/{rid}")
-async def set_status(rid: str, body: StatusIn, member=Depends(staff)):
+async def set_status(rid: str, body: StatusIn, request: Request, member=Depends(staff)):
     if body.status not in bk.STATUSES:
         raise HTTPException(422, "Недопустимый статус")
     cur = await db.reservations.find_one({"id": rid}, {"_id": 0})
     if not cur:
         raise HTTPException(404, "Не найдено")
+    if cur["status"] == "pending" and body.status in ("confirmed", "cancelled"):
+        # staff decision on a request: same path as the Telegram buttons (receipt / cancellation to the client)
+        from api.integrations_api import base_url
+        from services.bookings import confirm
+        changed, doc = await confirm.decide(rid, "confirm" if body.status == "confirmed" else "cancel",
+                                            who=actor_of(member), base=base_url(request), via="panel")
+        if not changed:
+            raise HTTPException(409, "Бронь уже не ожидает подтверждения — обновите страницу")
+        return clean(doc)
     if body.status in bk.ACTIVE_STATUSES and cur["status"] not in bk.ACTIVE_STATUSES:
         cat = await _category(cur["category_id"])
         try:
@@ -121,7 +130,11 @@ async def set_status(rid: str, body: StatusIn, member=Depends(staff)):
         await db.reservations.update_one({"id": rid}, {"$set": {"status": body.status, "updated_at": now_utc()}})
     await audit("booking.status", f"Бронь {cur['category_name']} {cur['start_local'].replace('T', ' ')}: {cur['status']} → {body.status}",
                 actor=actor_of(member), details={"reservation_id": rid})
-    return clean(await db.reservations.find_one({"id": rid}, {"_id": 0}))
+    doc = await db.reservations.find_one({"id": rid}, {"_id": 0})
+    if doc.get("tg_message_id"):
+        from services.bookings import confirm
+        await confirm.notify_staff(doc, "update")
+    return clean(doc)
 
 
 class BookingEditIn(BaseModel):
@@ -145,7 +158,7 @@ def _render(tpl: str, **kw) -> str:
 
 
 @router.put("/{rid}")
-async def edit_booking(rid: str, body: BookingEditIn, member=Depends(staff)):
+async def edit_booking(rid: str, body: BookingEditIn, request: Request, member=Depends(staff)):
     """Full edit of a booking from the panel: time, category, seats, client, note, status."""
     from services.bookings import edit as bke
     from services.conversations import service as cs
@@ -157,10 +170,12 @@ async def edit_booking(rid: str, body: BookingEditIn, member=Depends(staff)):
     cat = await _category(body.category_id)
     rules = await settings_store.get("booking_rules")
     tariffs = await db.tariffs.find({"active": True, "deleted": {"$ne": True}}, {"_id": 0}).to_list(300)
+    decide = "confirm" if body.status == "confirmed" else "cancel" if body.status == "cancelled" else None
+    decide = decide if cur["status"] == "pending" else None
     try:
         start, end = bk.build_interval(body.date, body.start_time, body.duration_minutes)
         doc, warnings = await bke.update_reservation(cur, category=cat, quantity=body.quantity, start=start, end=end, rules=rules,
-                                                     status=body.status, note=body.note, tariffs=tariffs,
+                                                     status="pending" if decide else body.status, note=body.note, tariffs=tariffs,
                                                      customer={"name": body.customer_name, "contact": body.customer_contact})
     except ValueError:
         raise HTTPException(422, "Неверная дата или время")
@@ -168,7 +183,15 @@ async def edit_booking(rid: str, body: BookingEditIn, member=Depends(staff)):
         raise HTTPException(409, "Категория сейчас бронируется другим запросом, повторите")
     except bk.BookingError as e:
         raise HTTPException(409, {"code": e.code, "message": e.message, "available": e.available})
+    if decide:  # staff decided a request from the edit sheet: receipt / cancellation like the Telegram buttons
+        from api.integrations_api import base_url
+        from services.bookings import confirm
+        _changed, doc = await confirm.decide(rid, decide, who=actor_of(member), base=base_url(request), via="panel")
+        body.notify_client = False  # the decision message already went out
     changes = bke.describe_changes(cur, doc)
+    if doc.get("tg_message_id") and not decide:
+        from services.bookings import confirm
+        await confirm.notify_staff(doc, "update")
     notified = None
     if body.notify_client and changes and doc.get("conversation_id"):
         conv = await db.conversations.find_one({"id": doc["conversation_id"]}, {"_id": 0})

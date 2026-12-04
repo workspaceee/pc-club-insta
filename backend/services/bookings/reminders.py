@@ -23,7 +23,7 @@ async def send_due(*, force_ids: list[str] | None = None) -> dict:
         return {"sent": 0, "skipped": 0, "disabled": True}
     now_local = bk.club_now(rules.get("timezone", "Europe/Moscow"))
     horizon = now_local + timedelta(minutes=int(rules.get("reminder_minutes_before", 60)))
-    q = {"status": {"$in": list(bk.ACTIVE_STATUSES)}, "conversation_id": {"$ne": None}, "reminder_sent_at": None}
+    q = {"status": "confirmed", "conversation_id": {"$ne": None}, "reminder_sent_at": None}
     if force_ids:
         q["id"] = {"$in": force_ids}
     else:

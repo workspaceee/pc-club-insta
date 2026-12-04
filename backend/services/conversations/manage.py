@@ -75,6 +75,11 @@ async def cancel(conv: dict, result, active: list[dict], brain: dict, templates:
     await db.conversations.update_one({"id": conv["id"]}, {"$set": {"booking_draft": {}, "offered": None}})
     await audit("booking.status", f"Бронь {b['category_name']} {b['start_local'].replace('T', ' ')}: отменена клиентом в чате",
                 actor="ai", details={"reservation_id": b["id"], "conversation_id": conv["id"]})
+    if b.get("tg_message_id"):
+        from services.bookings import confirm
+        rules_now = bk.fmt(now_local.replace(tzinfo=None))
+        await db.reservations.update_one({"id": b["id"]}, {"$set": {"decided_at_local": rules_now}})
+        await confirm.notify_staff(b, "update")
     return Outcome("booking", code="booking_cancelled_client", booking={**b, "status": "cancelled"},
                    text=render(templates.get("cancel_ok"), **fmt_of(b)))
 
@@ -147,8 +152,10 @@ async def modify(conv: dict, result, active: list[dict], categories: list[dict],
     if reason:
         return Outcome("clarify", code="modify_invalid", text=(
             f"Так изменить не получится: {reason}. Ваша бронь остаётся прежней: {booking_line(b)}. Подберём другой вариант?"))
+    from services.bookings import confirm
+    new_status = "pending" if confirm.staff_required(rules) else b["status"]  # a changed booking is confirmed by staff again
     try:
-        doc, _warn = await bedit.update_reservation(b, category=cat, quantity=qty, start=s, end=e, rules=rules, status=b["status"],
+        doc, _warn = await bedit.update_reservation(b, category=cat, quantity=qty, start=s, end=e, rules=rules, status=new_status,
                                                     customer={}, note=b.get("note") or "", tariffs=tariffs)
     except LockBusy:
         raise Retry(1.5)
@@ -164,7 +171,13 @@ async def modify(conv: dict, result, active: list[dict], categories: list[dict],
     await audit("booking.updated", f"Клиент изменил бронь в чате: {', '.join(changes)}", actor="ai",
                 details={"reservation_id": b["id"], "conversation_id": conv["id"], "changes": changes})
     total = f" Ориентировочная стоимость: {fmt_money(doc['estimated_total'], business)}." if doc.get("estimated_total") else ""
-    return Outcome("booking", code="booking_modified", booking=doc, text=render(templates.get("modify_ok"), total_line=total, **fmt_new))
+    text = render(templates.get("modify_ok"), total_line=total, **fmt_new)
+    if doc.get("status") == "pending":
+        await db.reservations.update_one({"id": doc["id"]}, {"$unset": {"receipt_token": "", "receipt_sent": "", "decided_by": ""}})
+        last = await db.messages.find_one({"conversation_id": conv["id"], "direction": "in"}, {"_id": 0, "text": 1}, sort=[("created_at", -1)])
+        await confirm.notify_staff(doc, "changed", (last or {}).get("text") or "")
+        text += " Администратор подтвердит изменения, и мы пришлём новый чек."
+    return Outcome("booking", code="booking_modified", booking=doc, text=text)
 
 
 # ------------------------------------------------------------------ availability (counted by the system)

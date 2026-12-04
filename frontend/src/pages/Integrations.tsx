@@ -139,8 +139,10 @@ export function TelegramPage() {
       <Tile tone={ready ? "mint" : "coral"} testId="tg-status">
         <div className="mb-3 flex items-center gap-2"><Send size={19} /><b className="text-[16px]">{tx("Telegram для менеджера")}</b></div>
         <p className="text-[21px] font-semibold tracking-[-0.02em]">{ready ? (s.bot_username ? `@${s.bot_username}` : tx("Подключён")) : tx("Не настроен")}</p>
-        <ul className="cb-muted mt-3 grid gap-1 text-[13px]"><li>{tx("Чат получателя:")} <b>{s.chat_id || "—"}</b></li><li>{tx("Последний тест:")} <b>{fmtDateTime(s.last_test_at)}</b></li></ul>
-        <p className="cb-muted mt-3 text-[12.5px]">{tx("При каждой передаче диалога бот присылает: клиента, канал, последнее сообщение, причину, собранные данные и ссылку на диалог.")}</p>
+        <ul className="cb-muted mt-3 grid gap-1 text-[13px]"><li>{tx("Чат получателя:")} <b>{s.chat_id || "—"}</b></li><li>{tx("Последний тест:")} <b>{fmtDateTime(s.last_test_at)}</b></li>
+          <li data-testid="tg-buttons-state">{tx("Кнопки Confirm / Cancel:")} <b className={s.buttons_ready ? "text-[var(--cb-up)]" : ""}>{s.buttons_ready ? tx("работают") : tx("не подключены — сохраните настройки")}</b></li></ul>
+        <p className="cb-muted mt-3 text-[12.5px]">{tx("Бот присылает: каждую новую бронь от AI с кнопками ✅ Confirm / ❌ Cancel (после Confirm клиент получает чек в Direct) и каждую передачу диалога администратору.")}</p>
+        {s.webhook_error && <p className="mt-3 rounded-[12px] bg-[var(--cb-glass-2)] p-2.5 text-[12.5px] text-[var(--cb-down)]" data-testid="tg-webhook-error">{s.webhook_error}</p>}
         {s.last_error && <p className="mt-3 rounded-[12px] bg-[var(--cb-glass-2)] p-2.5 text-[12.5px] text-[var(--cb-down)]" data-testid="tg-last-error">{s.last_error}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <Btn size="sm" onClick={test} disabled={!ready} loading={busy === "test"} testId="tg-test-btn">{tx("Отправить тест")}</Btn>
@@ -148,7 +150,7 @@ export function TelegramPage() {
         </div>
       </Tile>
       <Pane>
-        <PaneHead icon={<Bot />} title={tx("Настройка бота")} hint={tx("1) Создайте бота у @BotFather и скопируйте токен. 2) Напишите боту любое сообщение (или добавьте его в группу). 3) Найдите чат ниже.")} />
+        <PaneHead icon={<Bot />} title={tx("Настройка бота")} hint={tx("1) Создайте бота у @BotFather, вставьте токен и сохраните. 2) Напишите боту любое сообщение (или добавьте его в группу и напишите там). 3) Нажмите «Найти чаты», выберите чат и сохраните.")} />
         <div className="grid gap-3">
           <SecretField label={tx("Токен бота")} view={s.bot_token} value={token} onChange={setToken} testId="tg-token" />
           <Field label={tx("Chat ID менеджера или группы")}><div className="flex gap-2"><input className="cb-input" value={chatId} onChange={(e) => setChat(e.target.value)} data-testid="tg-chat-id" /><Btn onClick={find} disabled={!s.bot_token.set} loading={busy === "chats"} testId="tg-find-chats-btn">{tx("Найти чаты")}</Btn></div></Field>
@@ -156,6 +158,11 @@ export function TelegramPage() {
             <ul className="grid gap-1.5">{chats.map((c: any) => <li key={c.id}><button className="cb-row flex w-full items-center justify-between rounded-[12px] px-3 py-2 text-left text-[13px]" onClick={() => setChat(String(c.id))} data-testid={`tg-chat-${c.id}`}><span>{c.title || c.name || c.username || c.id}</span><span className="cb-faint">{c.type} · {c.id}</span></button></li>)}</ul>
           ))}
           {!s.bot_token.set && <p className="cb-faint text-[12px]">{tx("Сначала сохраните токен — потом можно найти чаты.")}</p>}
+          <Field label={tx("Язык сообщений бота")} hint={tx("Кнопки всегда на английском")}>
+            <select className="cb-input cb-select" value={s.language || "en"} onChange={(e) => run("lang", () => api.put("/integrations/telegram", { language: e.target.value }), tx("Сохранено"))} data-testid="tg-language">
+              <option value="en">English</option><option value="ru">Русский</option>
+            </select>
+          </Field>
           <SwitchRow title={tx("Отправлять уведомления")} on={s.enabled} onChange={(v) => run("en", () => api.put("/integrations/telegram", { enabled: v }))} testId="tg-enabled" />
           <div className="flex justify-end"><Btn variant="ink" onClick={save} disabled={!token && chatId === s.chat_id} loading={busy === "save"} testId="tg-save-btn">{tx("Сохранить")}</Btn></div>
         </div>

@@ -73,6 +73,16 @@ class AIResult(BaseModel):
     existing_booking: Optional[str] = None  # "replace" | "add" — only when the dialog already has an active booking
     booking_ref: Optional[int] = None       # 1-based number of the booking in АКТИВНЫЕ БРОНИ the client refers to
     side_answer: str = ""                   # short answer (from DATA only) to an extra question asked next to a booking
+    reply_language: Optional[str] = None    # language of reply_draft ("Lithuanian")
+    language_request: Optional[str] = None  # client explicitly asked to switch to this language
+
+    @field_validator("reply_language", "language_request", mode="before")
+    @classmethod
+    def _lang(cls, v):
+        if not isinstance(v, str):
+            return None
+        v = v.strip().strip(".")
+        return v[:30] if v and v.lower() not in ("null", "none", "") else None
 
     @field_validator("intent", mode="before")
     @classmethod

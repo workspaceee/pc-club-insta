@@ -13,6 +13,10 @@ SCRIPTS = {
  "vip_lt": ["Sveiki, kiek kainuoja VIP visa naktis?", "koks adresas? ar yra parkingas?"],
  "private": ["Ar turite privatų kambarį 5 žmonėms?"],
  "book": ["забронируйте сегодня в 22:00 обычный зал 2 места на 3 часа", "спасибо"],
+ "lang_ja": ["Hi, how much is PS5 per hour?", "Please answer in Japanese from now on", "and for 3 hours?"],
+ "lang_lt": ["Sveiki, kiek kainuoja valanda PC?", "ok", "o VIP?", "Thanks"],
+ "lang_switch": ["Привет, сколько стоит VIP вечером?", "can you answer in English?", "а на ночь?"],
+ "group": ["хотим прийти впятером сегодня в 21:00 в обычный зал на 3 часа"],
  "debt": ["салам, можно в долг поиграть до зарплаты?"],
 }
 for name in (sys.argv[1:] or SCRIPTS):

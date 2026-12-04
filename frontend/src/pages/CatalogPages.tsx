@@ -122,7 +122,7 @@ export function BookingSettingsPage() {
             <PaneHead icon={<CalendarCog />} title={tx("Правила бронирования")} hint={tx("Проверяются сервером перед созданием каждой брони")} />
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={tx("Часовой пояс клуба")}><select className="cb-input cb-select" value={r.timezone} onChange={(e) => f.set({ timezone: e.target.value })} data-testid="rule-timezone">{[...new Set([r.timezone, ...TZ])].map((z) => <option key={z} value={z}>{z}</option>)}</select></Field>
-              <Field label={tx("Статус брони от AI")}><select className="cb-input cb-select" value={r.default_status} onChange={(e) => f.set({ default_status: e.target.value })} data-testid="rule-default-status"><option value="confirmed">{tx("Сразу подтверждена")}</option><option value="pending">{tx("Ожидает подтверждения")}</option></select></Field>
+              <Field label={tx("Статус брони от AI")}><select className="cb-input cb-select" value={r.default_status} onChange={(e) => f.set({ default_status: e.target.value })} data-testid="rule-default-status"><option value="confirmed">{tx("Сразу подтверждена")}</option><option value="pending">{tx("Подтверждает администратор (кнопки в Telegram)")}</option></select></Field>
               {num("slot_step_minutes", tx("Шаг времени, мин"))}{num("min_lead_minutes", tx("Минимум до начала, мин"))}
               {num("min_duration_minutes", tx("Мин. длительность, мин"))}{num("max_duration_minutes", tx("Макс. длительность, мин"))}
               {num("max_days_ahead", tx("Бронь не дальше, чем на (дней)"))}

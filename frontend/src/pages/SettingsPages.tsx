@@ -162,8 +162,10 @@ const TPL_GROUPS: { title: string; hint: string; icon: React.ReactNode; items: T
     ["clarify_date", tx("Дата"), ""], ["clarify_time", tx("Время"), ""], ["clarify_duration", tx("Длительность"), ""],
   ] },
   { title: tx("Бронирование"), hint: tx("Подтверждение, отказ и изменения брони из панели"), icon: <CalendarCheck />, items: [
-    ["booking_confirmed", tx("Бронь подтверждена"), "{category} {quantity} {date} {start} {end} {total_line}"],
-    ["booking_pending", tx("Бронь ожидает подтверждения"), "{category} {quantity} {date} {start} {end}"],
+    ["booking_confirmed", tx("Бронь подтверждена сразу (без администратора)"), "{category} {quantity} {date} {start} {end} {total_line}"],
+    ["booking_pending", tx("Заявка принята, ждёт администратора"), "{category} {quantity} {date} {start} {end} {total_line}"],
+    ["booking_staff_confirmed", tx("Администратор подтвердил — к сообщению прикладывается чек"), "{category} {quantity} {date} {start} {end} {code}"],
+    ["booking_staff_cancelled", tx("Администратор отклонил заявку"), "{category} {quantity} {date} {start} {end}"],
     ["booking_unavailable", tx("Недостаточно мест"), "{free} {alternatives} {category} {date} {start} {end}"],
     ["booking_invalid", tx("Бронь невозможна"), "{reason}"],
     ["booking_changed", tx("Бронь изменена менеджером"), "{category} {quantity} {date} {start} {end}"],

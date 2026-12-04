@@ -276,7 +276,9 @@ async def _handle_echo(ev: dict, msg: dict, s: dict) -> None:
 def _tg_view(s: dict) -> dict:
     return {"bot_token": secret_view(s.get("bot_token_enc")), "chat_id": s.get("chat_id", ""),
             "bot_username": s.get("bot_username", ""), "enabled": s.get("enabled", True),
-            "last_test_at": clean(s.get("last_test_at")), "last_error": s.get("last_error", "")}
+            "last_test_at": clean(s.get("last_test_at")), "last_error": s.get("last_error", ""),
+            "language": s.get("language") or "en", "buttons_ready": bool(s.get("webhook_url")),
+            "webhook_url": s.get("webhook_url", ""), "webhook_error": s.get("webhook_error", "")}
 
 
 @router.get("/integrations/telegram")
@@ -285,7 +287,7 @@ async def tg_get(_=Depends(admin_only)):
 
 
 @router.put("/integrations/telegram")
-async def tg_put(body: dict = Body(...), member=Depends(admin_only)):
+async def tg_put(request: Request, body: dict = Body(...), member=Depends(admin_only)):
     upd = {}
     token = (body.get("bot_token") or "").strip()
     if token:
@@ -298,7 +300,12 @@ async def tg_put(body: dict = Body(...), member=Depends(admin_only)):
         upd["chat_id"] = str(body["chat_id"]).strip()
     if "enabled" in body:
         upd["enabled"] = bool(body["enabled"])
+    if body.get("language") in ("en", "ru"):
+        upd["language"] = body["language"]
     await settings_store.set_fields("telegram", upd)
+    from api.telegram_api import register_webhook
+    if decrypt((await settings_store.get("telegram")).get("bot_token_enc")):
+        await register_webhook(base_url(request))  # Confirm / Cancel buttons arrive at this server
     await audit("integration.telegram", "Изменены настройки Telegram", actor=actor_of(member),
                 details={"fields": sorted(k.replace("_enc", "") for k in upd)})
     return _tg_view(await settings_store.get("telegram"))
@@ -307,19 +314,29 @@ async def tg_put(body: dict = Body(...), member=Depends(admin_only)):
 @router.get("/integrations/telegram/chats")
 async def tg_chats(_=Depends(admin_only)):
     s = await settings_store.get("telegram")
+    seen = s.get("seen_chats") or []
     try:
-        return await tg.recent_chats(decrypt(s.get("bot_token_enc")))
+        found = await tg.recent_chats(decrypt(s.get("bot_token_enc")))
     except tg.TelegramError as exc:
+        if "webhook" in str(exc).lower() or "conflict" in str(exc).lower():
+            return seen  # with the buttons webhook on, chats are collected from incoming updates
         raise HTTPException(400, redact(str(exc)))
+    ids = {c["id"] for c in found}
+    return found + [c for c in seen if c["id"] not in ids]
 
 
 @router.post("/integrations/telegram/test")
-async def tg_test(member=Depends(admin_only)):
+async def tg_test(request: Request, member=Depends(admin_only)):
+    from api.telegram_api import register_webhook
+    from services.telegram import cards
+    await register_webhook(base_url(request))
     s = await settings_store.get("telegram")
     business = await settings_store.get("business")
-    text = tg.handoff_text(club=business.get("club_name") or "Клуб", customer={"username": "test_client"}, conversation_id="test-0000000000",
-                           channel="тест", last_message="Это тестовое уведомление из панели AI-администратора.",
-                           reason="Проверка связи", collected={"category": "VIP-компьютеры", "quantity": 2}, status="тест")
+    lang = s.get("language") or "en"
+    text = f"<b>{cards.T[lang]['test']}</b>\n\n" + tg.handoff_text(
+        club=business.get("club_name") or "Club", customer={"username": "test_client"}, conversation_id="test-0000000000",
+        channel="Test", last_message="This is a test notification from the AI admin panel." if lang == "en" else "Это тестовое уведомление из панели AI-администратора.",
+        reason="Connection check" if lang == "en" else "Проверка связи", collected={"category": "PC VIP", "quantity": 2}, status="test", lang=lang, code="")
     try:
         await tg.send(decrypt(s.get("bot_token_enc")), s.get("chat_id", ""), text)
     except tg.TelegramError as exc:
@@ -332,6 +349,12 @@ async def tg_test(member=Depends(admin_only)):
 
 @router.post("/integrations/telegram/disconnect")
 async def tg_disconnect(member=Depends(admin_only)):
-    await settings_store.set_fields("telegram", {"bot_token_enc": "", "bot_username": "", "chat_id": ""})
+    token = decrypt((await settings_store.get("telegram")).get("bot_token_enc"))
+    if token:
+        try:
+            await tg.delete_webhook(token)
+        except tg.TelegramError:
+            pass
+    await settings_store.set_fields("telegram", {"bot_token_enc": "", "bot_username": "", "chat_id": "", "webhook_url": "", "webhook_secret": ""})
     await audit("integration.telegram.disconnected", "Telegram отключён", actor=actor_of(member), level="warn")
     return _tg_view(await settings_store.get("telegram"))

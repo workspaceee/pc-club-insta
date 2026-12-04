@@ -164,6 +164,19 @@ async def send_text(ig_user_id: str, token: str, recipient_id: str, text: str, h
     return r.json()
 
 
+async def send_image(ig_user_id: str, token: str, recipient_id: str, url: str, host: str | None = None) -> dict:
+    """Image by public URL (Instagram downloads it): the booking receipt."""
+    try:
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.post(f"{base(host)}/{ig_user_id}/messages", headers={"Authorization": f"Bearer {token}"},
+                             json={"recipient": {"id": recipient_id},
+                                   "message": {"attachment": {"type": "image", "payload": {"url": url}}}})
+    except httpx.HTTPError as exc:
+        raise InstagramError(f"Сеть: {exc}", transient=True) from exc
+    _raise(r, "Отправка картинки")
+    return r.json()
+
+
 def split_text(text: str, limit: int = MAX_TEXT_BYTES) -> list[str]:
     """Split a long reply into <=1000-byte parts on sentence/space boundaries."""
     if len(text.encode()) <= limit:

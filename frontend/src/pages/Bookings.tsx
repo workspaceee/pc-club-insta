@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Bell, CalendarClock, CalendarDays, CalendarPlus, CalendarX2, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, Flame, Instagram, Pencil, Search, UserRound, Wallet, X } from "lucide-react";
-import { BOOKING_STATUS, Btn, Chip, Empty, Field, Group, Loading, Pane, PaneHead, PillTabs, Sheet, Stat, Stagger, StaggerItem, Switch, TimeField, confirmDialog } from "@/components/corbel/ui";
+import { Bell, CalendarClock, CalendarDays, CalendarPlus, CalendarX2, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, Flame, Instagram, Pencil, ReceiptText, Search, UserRound, Wallet, X } from "lucide-react";
+import { BOOKING_STATUS, bookingState, Btn, Chip, Empty, Field, Group, Loading, Pane, PaneHead, PillTabs, Sheet, Stat, Stagger, StaggerItem, Switch, TimeField, confirmDialog } from "@/components/corbel/ui";
 import { useMoney } from "@/lib/money";
-import { errText, fmtDateTime, ruDate, todayISO, useApi, useGet, useSend } from "@/lib/api";
+import { API, errText, fmtDateTime, ruDate, todayISO, useApi, useGet, useSend } from "@/lib/api";
 
 import { LOCALE, tx } from "@/lib/i18n";
 const shift = (iso: string, d: number) => { const x = new Date(`${iso}T12:00`); x.setDate(x.getDate() + d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
@@ -190,11 +190,13 @@ export default function Bookings() {
   const remind = async (id: string) => { try { await send.mutateAsync({ url: `/bookings/${id}/remind` }); toast.success(tx("Напоминание отправлено клиенту")); } catch (e) { toast.error(errText(e)); } };
   const change = async (b: any, s: string) => {
     if (s === "cancelled" && !(await confirmDialog({ title: tx("Отменить бронь?"), text: tx("{0} × {1}, {2}–{3}. Места освободятся сразу.", [b.category_name, b.quantity, b.start_local.slice(11), b.end_local.slice(11)]), ok: tx("Отменить бронь"), cancel: tx("Не отменять"), danger: true }))) return;
-    try { await send.mutateAsync({ method: "patch", url: `/bookings/${b.id}`, data: { status: s } }); toast.success(s === "completed" ? tx("Бронь завершена") : s === "confirmed" ? tx("Бронь подтверждена") : tx("Статус обновлён")); } catch (e) { toast.error(errText(e)); }
+    try { await send.mutateAsync({ method: "patch", url: `/bookings/${b.id}`, data: { status: s } }); toast.success(s === "completed" ? tx("Бронь завершена") : s === "confirmed" ? (b.status === "pending" && b.conversation_id ? tx("Бронь подтверждена — чек отправлен клиенту") : tx("Бронь подтверждена")) : s === "cancelled" && b.status === "pending" && b.conversation_id ? tx("Бронь отклонена — клиенту отправлено сообщение") : tx("Статус обновлён")); } catch (e) { toast.error(errText(e)); }
   };
   const Quick = ({ b }: { b: any }) => (
     <span className="flex flex-none items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
-      {b.status === "pending" && <Btn size="sm" variant="ghost" onClick={() => change(b, "confirmed")} testId={`booking-confirm-${b.id}`} title={tx("Подтвердить")}><Check size={14} /></Btn>}
+      {b.status === "pending" && <Btn size="sm" variant="ghost" onClick={() => change(b, "confirmed")} testId={`booking-confirm-${b.id}`} title={tx("Подтвердить и отправить чек клиенту")}><Check size={14} /></Btn>}
+      {b.status === "pending" && <Btn size="sm" variant="ghost" onClick={() => change(b, "cancelled")} testId={`booking-decline-${b.id}`} title={tx("Отклонить — клиенту придёт сообщение об отмене")}><X size={14} /></Btn>}
+      {b.receipt_token && b.status !== "cancelled" && <a href={`${API}/receipts/${b.receipt_token}.png`} target="_blank" rel="noreferrer" className="cb-btn cb-btn-ghost cb-btn-sm" data-testid={`booking-receipt-${b.id}`} title={tx("Открыть чек брони")}><ReceiptText size={14} /></a>}
       {b.conversation_id && isActive(b) && <Btn size="sm" variant="ghost" onClick={() => remind(b.id)} testId={`booking-remind-${b.id}`} title={tx("Отправить напоминание клиенту")}><Bell size={14} /></Btn>}
       {b.status === "confirmed" && <Btn size="sm" variant="ghost" onClick={() => change(b, "completed")} testId={`booking-complete-${b.id}`} title={tx("Отметить завершённой")}><CheckCheck size={14} /></Btn>}
       <Btn size="sm" variant="ghost" onClick={() => setSheet(b)} testId={`booking-edit-${b.id}`} title={tx("Изменить бронь")}><Pencil size={14} /></Btn>
@@ -295,7 +297,7 @@ export default function Bookings() {
                     <td><b className="block font-semibold">{who(b)}</b>{(b.customer?.contact || b.note) && <span className="cb-faint block max-w-[220px] truncate text-[11.5px]">{[b.customer?.contact, b.note].filter(Boolean).join(" · ")}</span>}</td>
                     <td><Chip>{b.source === "ai" ? "AI" : b.source === "manual" ? tx("Вручную") : b.source}</Chip></td>
                     <td className="whitespace-nowrap text-right">{b.estimated_total != null ? money(b.estimated_total) : "—"}</td>
-                    <td><Chip tone={BOOKING_STATUS[b.status]?.tone} testId={`booking-status-${b.id}`}>{BOOKING_STATUS[b.status]?.label}</Chip></td>
+                    <td><Chip tone={bookingState(b, clubNow).tone} testId={`booking-status-${b.id}`}>{bookingState(b, clubNow).label}</Chip>{b.decided_by && b.status !== "pending" && <span className="cb-faint mt-0.5 block max-w-[150px] truncate text-[11px]" title={b.decided_by}>{b.decided_via === "telegram" ? "Telegram" : tx("Панель")} · {String(b.decided_by).split("@")[0]}</span>}</td>
                     <td><Quick b={b} /></td>
                   </StaggerItem>
                 ))}</Stagger>
@@ -304,7 +306,7 @@ export default function Bookings() {
             <Stagger className="grid gap-2 md:hidden" testId="bookings-cards">{shown.map((b) => (
               <StaggerItem key={b.id} testId={`booking-row-card-${b.id}`}>
                 <div role="button" tabIndex={0} className={`cb-card-row ${isActive(b) ? "" : "opacity-60"}`} onClick={() => setSheet(b)} onKeyDown={(e) => e.key === "Enter" && setSheet(b)}>
-                  <div className="flex items-start justify-between gap-2"><div className="min-w-0 text-[14px]"><TimeCell b={b} /></div><Chip tone={BOOKING_STATUS[b.status]?.tone}>{BOOKING_STATUS[b.status]?.label}</Chip></div>
+                  <div className="flex items-start justify-between gap-2"><div className="min-w-0 text-[14px]"><TimeCell b={b} /></div><Chip tone={bookingState(b, clubNow).tone}>{bookingState(b, clubNow).label}</Chip></div>
                   <div className="flex items-center justify-between gap-2 text-[13px]"><span className="min-w-0 truncate">{b.category_name} × <b>{b.quantity}</b> · {who(b)}</span><b className="flex-none">{b.estimated_total != null ? money(b.estimated_total) : ""}</b></div>
                   <div className="flex items-center justify-between gap-2"><Chip>{b.source === "ai" ? "AI" : tx("Вручную")}</Chip><Quick b={b} /></div>
                 </div>

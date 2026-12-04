@@ -218,6 +218,18 @@ async def validate_request(category: dict, quantity: int, start: str, end: str, 
         raise BookingError("hours", "Вне часов работы клуба")
 
 
+def booking_code(rid: str) -> str:
+    """Short human booking number from the id, e.g. "B-7K2Q9X" (no 0/O/1/I to avoid confusion)."""
+    import hashlib
+    alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+    n = int(hashlib.sha256(rid.encode()).hexdigest(), 16)
+    out = ""
+    for _ in range(6):
+        n, r = divmod(n, len(alphabet))
+        out += alphabet[r]
+    return f"B-{out}"
+
+
 async def create_reservation(*, category: dict, quantity: int, start: str, end: str, rules: dict,
                              status: str = "confirmed", customer: dict | None = None,
                              conversation_id: str | None = None, source: str = "ai",
@@ -234,8 +246,9 @@ async def create_reservation(*, category: dict, quantity: int, start: str, end: 
         if quantity > free:
             raise BookingError("unavailable", "Недостаточно свободных мест", free)
         dur = int((to_local(end) - to_local(start)).total_seconds() / 60)
+        rid = new_id()
         doc = {
-            "id": new_id(), "category_id": category["id"], "category_name": category["name"],
+            "id": rid, "code": booking_code(rid), "category_id": category["id"], "category_name": category["name"],
             "quantity": quantity, "start_local": start, "end_local": end, "duration_minutes": dur,
             "status": status, "source": source, "conversation_id": conversation_id,
             "customer": customer or {}, "note": note,

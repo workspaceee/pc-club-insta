@@ -41,30 +41,44 @@ async def recent_chats(token: str) -> list[dict]:
     return out
 
 
-async def send(token: str, chat_id: str, text_html: str) -> dict:
+async def send(token: str, chat_id: str, text_html: str, buttons: list[list[dict]] | None = None) -> dict:
     if not chat_id:
         raise TelegramError("Chat ID не задан")
-    return await _call(token, "sendMessage", {"chat_id": chat_id, "text": text_html, "parse_mode": "HTML",
-                                               "disable_web_page_preview": True})
+    payload = {"chat_id": chat_id, "text": text_html, "parse_mode": "HTML", "disable_web_page_preview": True}
+    if buttons:
+        payload["reply_markup"] = {"inline_keyboard": buttons}
+    return await _call(token, "sendMessage", payload)
 
 
-FIELD_RU = {"category": "Категория", "quantity": "Количество", "date": "Дата",
-            "start_time": "Время", "duration_minutes": "Длительность, мин"}
+async def edit(token: str, chat_id: str, message_id: int, text_html: str, buttons: list[list[dict]] | None = None) -> dict:
+    payload = {"chat_id": chat_id, "message_id": message_id, "text": text_html, "parse_mode": "HTML",
+               "disable_web_page_preview": True, "reply_markup": {"inline_keyboard": buttons or []}}
+    try:
+        return await _call(token, "editMessageText", payload)
+    except TelegramError as exc:
+        if "message is not modified" in str(exc):
+            return {}
+        raise
 
 
-def handoff_text(*, club: str, customer: dict, conversation_id: str, channel: str, last_message: str,
-                 reason: str, collected: dict, status: str, panel_url: str = "") -> str:
-    e = html.escape
-    who = customer.get("username") and f"@{customer['username']}" or customer.get("name") or customer.get("external_id") or "—"
-    lines = [f"<b>🔔 {e(club or 'Клуб')}: нужен администратор</b>",
-             f"<b>Клиент:</b> {e(who)} ({e(channel)})",
-             f"<b>ID диалога:</b> <code>{e(conversation_id[:12])}</code>",
-             f"<b>Причина:</b> {e(reason)}",
-             f"<b>Последнее сообщение:</b>\n«{e(last_message[:600])}»"]
-    got = [f"• {FIELD_RU.get(k, k)}: {e(str(v))}" for k, v in (collected or {}).items() if v not in (None, "")]
-    if got:
-        lines.append("<b>Уже выяснено:</b>\n" + "\n".join(got))
-    lines.append(f"<b>Статус:</b> {e(status)} — автоответы приостановлены")
-    if panel_url:
-        lines.append(f"<a href=\"{e(panel_url)}\">Открыть в панели</a>")
-    return "\n".join(lines)
+async def answer_callback(token: str, callback_id: str, text: str = "", alert: bool = False) -> None:
+    try:
+        await _call(token, "answerCallbackQuery", {"callback_query_id": callback_id, "text": text[:190], "show_alert": alert})
+    except TelegramError:
+        pass  # the button spinner just times out
+
+
+async def set_webhook(token: str, url: str, secret: str) -> dict:
+    return await _call(token, "setWebhook", {"url": url, "secret_token": secret, "drop_pending_updates": False,
+                                             "allowed_updates": ["callback_query", "message", "my_chat_member"]})
+
+
+async def delete_webhook(token: str) -> dict:
+    return await _call(token, "deleteWebhook", {"drop_pending_updates": False})
+
+
+async def webhook_info(token: str) -> dict:
+    return await _call(token, "getWebhookInfo")
+
+
+from services.telegram.cards import handoff_text  # noqa: E402,F401  (re-exported)

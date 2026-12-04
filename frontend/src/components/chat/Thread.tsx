@@ -1,10 +1,13 @@
 import { useEffect, useRef } from "react";
 import { Bell, Bot, CalendarCheck, UserRound } from "lucide-react";
 import { BOOKING_STATUS, Chip } from "@/components/corbel/ui";
-import { fmtTime, localDT } from "@/lib/api";
+import { API, fmtTime, localDT } from "@/lib/api";
+
+/** Receipt pictures are stored with the public URL they were sent with; in the panel load them from this backend. */
+export const receiptSrc = (url: string) => { const i = url.indexOf("/api/receipts/"); return i >= 0 ? `${API}${url.slice(i + 4)}` : url; };
 
 import { tx } from "@/lib/i18n";
-const KIND: Record<string, string> = { reminder: tx("Напоминание"), reply: tx("Ответ"), clarify: tx("Уточнение"), booking: tx("Бронь"), unavailable: tx("Нет мест"), handoff: tx("Передача"), manual: tx("Вручную"), booking_update: tx("Изменение брони"), late_ok: tx("Опоздание"), late_shifted: tx("Сдвиг брони"), late_ask: tx("Опоздание"), greeting: tx("Приветствие"), attachment: tx("Вложение"), invalid: tx("Бронь невозможна"), pending: tx("Бронь ожидает") };
+const KIND: Record<string, string> = { reminder: tx("Напоминание"), reply: tx("Ответ"), clarify: tx("Уточнение"), booking: tx("Бронь"), unavailable: tx("Нет мест"), handoff: tx("Передача"), manual: tx("Вручную"), booking_update: tx("Изменение брони"), late_ok: tx("Опоздание"), late_shifted: tx("Сдвиг брони"), late_ask: tx("Опоздание"), greeting: tx("Приветствие"), attachment: tx("Вложение"), invalid: tx("Бронь невозможна"), pending: tx("Бронь ожидает"), receipt: tx("Чек брони") };
 const STATE: Record<string, string> = { queued: tx("в очереди"), sending: tx("отправка…"), sent: tx("отправлено"), failed: tx("не отправлено"), cancelled: tx("отменено") };
 
 export function Thread({ messages, typing }: { messages: any[]; typing?: boolean }) {
@@ -16,7 +19,12 @@ export function Thread({ messages, typing }: { messages: any[]; typing?: boolean
         const out = m.direction === "out";
         return (
           <div key={m.id} className={`flex flex-col ${out ? "items-end" : "items-start"}`} data-testid={`msg-${m.direction}`}>
-            <div className={`cb-bubble ${out ? (m.sender === "human" ? "human" : "out") : "in"}`}>{m.text || <i className="opacity-70">{tx("[вложение]")}</i>}</div>
+            <div className={`cb-bubble ${out ? (m.sender === "human" ? "human" : "out") : "in"}`}>{m.text || (!m.attachments?.length && <i className="opacity-70">{tx("[вложение]")}</i>)}</div>
+            {(m.attachments || []).filter((a: any) => a.type === "image" && a.url).map((a: any, i: number) => (
+              <a key={i} href={receiptSrc(a.url)} target="_blank" rel="noreferrer" className="mt-1.5 block w-[220px] overflow-hidden rounded-[16px] shadow-[0_0_0_1px_var(--cb-line)] transition-transform hover:scale-[1.02]" data-testid="msg-image">
+                <img src={receiptSrc(a.url)} alt={tx("Чек брони")} className="block h-auto w-full" loading="lazy" />
+              </a>
+            ))}
             <span className="cb-faint mt-1 flex items-center gap-1.5 px-1 text-[11px]">
               {out ? (m.sender === "human" ? <UserRound size={11} /> : m.sender === "system" ? <Bell size={11} /> : <Bot size={11} />) : null}
               {out && m.sender === "human" && <span>{m.meta?.by ? m.meta.by.split("@")[0] : tx("Менеджер")} ·</span>}
@@ -69,7 +77,7 @@ export function LinkedBookings({ bookings }: { bookings: any[] }) {
     <ul className="grid gap-1.5">
       {bookings.map((b) => (
         <li key={b.id} className="flex items-center justify-between gap-2 rounded-[14px] bg-[var(--cb-surface-2)] px-3 py-2 text-[13px]">
-          <span className="flex items-center gap-2"><CalendarCheck size={15} />{b.category_name} × {b.quantity} · {localDT(b.start_local)}–{b.end_local.slice(11)}</span>
+          <span className="flex items-center gap-2"><CalendarCheck size={15} />{b.category_name} × {b.quantity} · {localDT(b.start_local)}–{b.end_local.slice(11)}{b.code && <span className="cb-faint text-[11.5px]">· {b.code}</span>}</span>
           <Chip tone={BOOKING_STATUS[b.status]?.tone}>{BOOKING_STATUS[b.status]?.label}</Chip>
         </li>
       ))}

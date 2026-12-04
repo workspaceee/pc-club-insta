@@ -77,7 +77,7 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
     system = prompt.build_system(ai, business, rules, brain_cfg)
     user = prompt.build_user(business=business, rules=rules, categories=categories, tariffs=tariffs, knowledge=kb,
                              history=history, draft=draft, offered=conv.get("offered"), now_local=now_local, new_messages=texts,
-                             active_bookings=active)
+                             active_bookings=active, language_pref=conv.get("lang_pref") or "")
     t0 = time.time()
     result, raw, err = await _call_model(ai, system, user)
     outcome = None
@@ -89,6 +89,8 @@ async def decide(conv: dict, texts: list[str], dedupe: str) -> tuple[Outcome, di
             return Outcome("handoff", reason=f"AI не ответил: {err}", code="ai_error"), trace
         return Outcome("skip", reason=err, code="ai_error"), trace
     trace["result"] = result.model_dump()
+    from services.ai import language
+    await language.remember_model_language(conv, result.reply_language, result.language_request)
     threshold = float(risk.get("confidence_threshold", 0.7))
     clar = int(conv.get("clarify_count", 0))
     max_clar = int(risk.get("max_clarifications", 3))
@@ -370,6 +372,14 @@ async def _booking_done(booking, conv, cat, qty, start, end, merged, business, t
                     details={"reservation_id": b["id"], "conversation_id": conv["id"]})
     await audit("booking.created", f"Бронь: {cat['name']} × {qty}, {start.replace('T', ' ')}–{end[11:16]}", actor="ai",
                 details={"reservation_id": booking["id"], "conversation_id": conv["id"]})
+    if booking["status"] == "pending":
+        from services.bookings import confirm
+        last = await db.messages.find_one({"conversation_id": conv["id"], "direction": "in"}, {"_id": 0, "text": 1}, sort=[("created_at", -1)])
+        await confirm.notify_staff(booking, "new", (last or {}).get("text") or "")
+    for b in replaced:
+        if b.get("tg_message_id"):
+            from services.bookings import confirm
+            await confirm.notify_staff({**b, "status": "cancelled", "cancel_reason": "client"}, "update")
     return Outcome("booking", text=text, booking=booking, code="booking_created")
 
 
